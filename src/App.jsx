@@ -1,14 +1,33 @@
-import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { CalmModeProvider } from './context/CalmModeContext';
 import { PaperPenCursor } from './components/PaperPrimitives';
 import PaperNotice from './components/PaperNotice';
+import { RequireRole } from './components/RouteGuards';
+import { authApi } from './api/auth';
 import LandingPage from './pages/LandingPage';
+import LoginPage from './pages/LoginPage';
+import SignupPage from './pages/SignupPage';
+import InvitePage from './pages/InvitePage';
+import ForgotPage from './pages/ForgotPage';
 import DashboardPage from './pages/DashboardPage';
+import ClientDashboardPage from './pages/ClientDashboardPage';
 import NewBriefPage from './pages/NewBriefPage';
 import ProjectWorkspacePage from './pages/ProjectWorkspacePage';
 
+function LegacyClientRedirect() {
+  const { token } = useParams();
+  return <Navigate to={`/invite/${token || ''}`} replace />;
+}
+
 export default function App() {
+  useEffect(() => {
+    const isDemo = import.meta.env?.VITE_DEMO_MODE !== 'false';
+    if (isDemo) {
+      authApi.ensureDemoSeed();
+    }
+  }, []);
+
   return (
     <CalmModeProvider>
       <BrowserRouter>
@@ -17,10 +36,54 @@ export default function App() {
         <PaperNotice />
         <Routes>
           <Route path="/" element={<LandingPage />} />
-          <Route path="/app" element={<DashboardPage />} />
-          <Route path="/app/new" element={<NewBriefPage />} />
-          <Route path="/app/p/:id" element={<ProjectWorkspacePage />} />
-          <Route path="/c/:token" element={<ProjectWorkspacePage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+          <Route path="/invite/:token" element={<InvitePage />} />
+          <Route path="/forgot" element={<ForgotPage />} />
+          <Route path="/c/:token" element={<LegacyClientRedirect />} />
+
+          <Route
+            path="/app"
+            element={
+              <RequireRole role="builder">
+                <DashboardPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/app/new"
+            element={
+              <RequireRole role="builder">
+                <NewBriefPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/app/p/:id"
+            element={
+              <RequireRole role="builder">
+                <ProjectWorkspacePage />
+              </RequireRole>
+            }
+          />
+
+          <Route
+            path="/client"
+            element={
+              <RequireRole role="client">
+                <ClientDashboardPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/client/p/:id"
+            element={
+              <RequireRole role="client">
+                <ProjectWorkspacePage />
+              </RequireRole>
+            }
+          />
+
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

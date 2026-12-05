@@ -1,10 +1,13 @@
 import { create } from 'zustand';
 import { api, MilestoneRecord, ProjectBundle, ProjectRecord } from '../api';
+import { authApi } from '../api/auth';
+import { AuthSession } from '../api/types';
 import { ProjectType } from '../engine/types';
 
 export type ViewRole = 'builder' | 'client';
 
 interface AppState {
+  session: AuthSession | null;
   projects: ProjectRecord[];
   activeBundle: ProjectBundle | null;
   loading: boolean;
@@ -13,6 +16,8 @@ interface AppState {
   viewRole: ViewRole;
   unreadChatCount: number;
 
+  refreshSession: () => void;
+  signOut: () => void;
   setViewRole: (role: ViewRole) => void;
   clearNotice: () => void;
   clearError: () => void;
@@ -101,6 +106,7 @@ interface AppState {
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
+  session: authApi.getSession(),
   projects: [],
   activeBundle: null,
   loading: false,
@@ -109,6 +115,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   viewRole: 'builder',
   unreadChatCount: 0,
 
+  refreshSession: () => set({ session: authApi.getSession() }),
+  signOut: () => {
+    authApi.signOut();
+    set({ session: null, projects: [], activeBundle: null });
+  },
   setViewRole: (role) => set({ viewRole: role }),
   clearNotice: () => set({ notice: null }),
   clearError: () => set({ error: null }),

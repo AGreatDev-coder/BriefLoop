@@ -137,8 +137,49 @@ export interface ProjectRecord {
   deadline_iso: string;
   reminder_time: string;
   preview_url: string | null;
+  builder_id?: string;
   created_at: string;
   updated_at: string;
+}
+
+export type UserRole = 'builder' | 'client';
+
+export interface UserRecord {
+  id: string;
+  name: string;
+  email: string; // lowercased
+  password_hash: string;
+  salt: string;
+  role: UserRole;
+  created_at: string;
+}
+
+export interface ProjectMemberRecord {
+  id: string;
+  project_id: string;
+  user_id: string;
+  role: UserRole;
+  status: 'invited' | 'joined';
+}
+
+export interface InviteRecord {
+  id: string;
+  project_id: string;
+  email: string;
+  name: string;
+  token_hash: string;
+  status: 'pending' | 'used' | 'expired' | 'removed';
+  expires_at: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface AuthSession {
+  userId: string;
+  role: UserRole;
+  name: string;
+  email: string;
+  expiresAt: string;
 }
 
 export interface ProjectBundle {

@@ -375,31 +375,13 @@ export default function WorkbenchBriefTab({ bundle, role, onAskInChat }: Props) 
             </div>
 
             <div>
-              <p className="text-[14px] font-medium text-cobalt-800 mb-2">
-                Shareable client link (no login required)
+              <p className="text-[14px] font-medium text-cobalt-800 mb-1">
+                Client access
               </p>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  readOnly
-                  value={clientUrl}
-                  aria-label="Shareable client link"
-                  className="flex-1 min-w-[220px] min-h-[40px] border border-cobalt-800 bg-sand-100 px-3 text-[14px] text-cobalt-800"
-                />
-                <button
-                  type="button"
-                  onClick={handleCopyLink}
-                  className="min-h-[40px] px-4 border-2 border-cobalt-800 text-cobalt-800 text-[14px] font-medium hover:bg-cobalt-600 hover:text-sand-50 cursor-pointer"
-                >
-                  {copiedLink ? 'Copied' : 'Copy link'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => rotateClientToken(project.id)}
-                  className="min-h-[40px] px-4 border border-terracotta-600 text-terracotta-700 text-[14px] font-medium hover:bg-terracotta-600 hover:text-sand-50 cursor-pointer"
-                >
-                  Reset link
-                </button>
-              </div>
+              <p className="text-[14px] text-cobalt-800/80">
+                Clients join with one invite link, set a password once, and never install
+                anything. Use the Invite client button in the header to manage access.
+              </p>
             </div>
 
             {!canFreezeClean && selectedVersion === 'live' && (

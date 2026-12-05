@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { subscribeCrossTabSync } from '../api';
+import { authApi } from '../api/auth';
 import { useAppStore } from '../store/useAppStore';
 import PullTabIndex from '../components/PullTabIndex';
+import AccountMenu from '../components/AccountMenu';
+import InviteClientModal from '../components/InviteClientModal';
 import NextStepCard, { SharedTabKey } from '../features/workbench/NextStepCard';
 import WorkbenchOverviewTab from '../features/workbench/WorkbenchOverviewTab';
 import WorkbenchBriefTab from '../features/workbench/WorkbenchBriefTab';
@@ -19,43 +22,40 @@ const SHARED_TABS: Array<{ key: SharedTabKey; label: string }> = [
   { key: 'preview', label: 'Preview' },
 ];
 
+const IS_DEMO_MODE =
+  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_DEMO_MODE !== 'false';
+
 export default function ProjectWorkspacePage() {
-  const { id, token } = useParams();
+  const { id } = useParams();
   const navigate = useNavigate();
-  const isTokenRoute = Boolean(token);
 
   const {
+    session,
     activeBundle,
     loading,
     error,
-    viewRole,
-    setViewRole,
     unreadChatCount,
     clearUnreadChat,
     loadProject,
-    loadProjectByToken,
     freezeBrief,
     closeProject,
   } = useAppStore();
 
   const [tab, setTab] = useState<SharedTabKey>('overview');
   const [chatPrefill, setChatPrefill] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [confirmDemoClient, setConfirmDemoClient] = useState<string | null>(null);
 
   useEffect(() => {
-    if (token) {
-      loadProjectByToken(token);
-    } else if (id) {
-      loadProject(id);
-    }
-  }, [id, token, loadProject, loadProjectByToken]);
+    if (id) loadProject(id);
+  }, [id, loadProject]);
 
   useEffect(() => {
     const unsub = subscribeCrossTabSync(() => {
-      if (token) loadProjectByToken(token, true);
-      else if (id) loadProject(id, true);
+      if (id) loadProject(id, true);
     });
     return unsub;
-  }, [id, token, loadProject, loadProjectByToken]);
+  }, [id, loadProject]);
 
   useEffect(() => {
     if (tab === 'chat' && unreadChatCount > 0) {
@@ -63,7 +63,7 @@ export default function ProjectWorkspacePage() {
     }
   }, [tab, unreadChatCount, clearUnreadChat]);
 
-  const role: 'builder' | 'client' = isTokenRoute || viewRole === 'client' ? 'client' : 'builder';
+  const role: 'builder' | 'client' = session?.role === 'client' ? 'client' : 'builder';
 
   const badges = useMemo(() => {
     if (!activeBundle) {
@@ -103,6 +103,18 @@ export default function ProjectWorkspacePage() {
     };
   }, [activeBundle, role, unreadChatCount]);
 
+  const handleTryAsClient = async () => {
+    if (!id) return;
+    const invites = await authApi.listInvites(id);
+    const joined = invites.find((m) => m.status === 'joined');
+    if (joined && confirmDemoClient !== joined.name) {
+      setConfirmDemoClient(joined.name);
+      return;
+    }
+    setConfirmDemoClient(null);
+    window.open(`/login?as=client&project=${id}&demo=1`, '_blank', 'noopener,noreferrer');
+  };
+
   if (loading && !activeBundle) {
     return (
       <div className="min-h-screen bg-sand-100 p-8 sm:p-16 space-y-6">
@@ -118,17 +130,19 @@ export default function ProjectWorkspacePage() {
   if (!activeBundle) {
     return (
       <div className="min-h-screen bg-sand-100 text-cobalt-800 flex flex-col items-center justify-center p-6 text-center">
-        <div className="paper-sheet p-8 max-w-md">
-          <h1 className="font-display text-3xl font-bold text-cobalt-800">Folder Unavailable</h1>
-          <p className="mt-2 text-[15px] text-cobalt-800">
-            {error || 'This project or client link could not be found in browser storage.'}
+        <div className="paper-sheet p-8 max-w-md space-y-4">
+          <h1 className="font-display text-3xl font-bold text-cobalt-800">
+            You do not have access to this project.
+          </h1>
+          <p className="text-[15px] text-cobalt-800">
+            {error || 'Check your account or ask the builder for an invite link.'}
           </p>
           <button
             type="button"
-            onClick={() => navigate('/app')}
-            className="mt-5 min-h-[42px] px-5 bg-terracotta-600 text-sand-50 border-2 border-cobalt-950 text-[14px] font-medium cursor-pointer"
+            onClick={() => navigate(role === 'builder' ? '/app' : '/client')}
+            className="min-h-[42px] px-5 bg-terracotta-600 text-sand-50 border-2 border-cobalt-950 text-[14px] font-medium cursor-pointer"
           >
-            All projects
+            Go to my projects
           </button>
         </div>
       </div>
@@ -148,71 +162,83 @@ export default function ProjectWorkspacePage() {
         : `Getting the brief clear · ${project.clarity_score}% complete`;
 
   return (
-    <div
-      data-surface="sand"
-      className="min-h-screen bg-sand-100 text-cobalt-800 pb-28 sm:pb-20"
-    >
+    <div data-surface="sand" className="min-h-screen bg-sand-100 text-cobalt-800 pb-28 sm:pb-20">
       <PullTabIndex />
 
-      {/* Shared Cobalt-800 Header Strip */}
       <header
         data-surface="cobalt"
         className="on-cobalt bg-cobalt-800 text-sand-50 pt-6 pb-8 px-4 sm:px-8 print:hidden"
       >
         <div className="max-w-[900px] mx-auto flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1.5">
-            {role === 'builder' && !isTokenRoute && (
-              <button
-                type="button"
-                onClick={() => navigate('/app')}
-                className="min-h-[40px] inline-flex items-center text-[14px] font-medium text-sand-100 hover:underline cursor-pointer"
-              >
-                &larr; All projects
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => navigate(role === 'builder' ? '/app' : '/client')}
+              className="min-h-[40px] inline-flex items-center text-[14px] font-medium text-sand-100 hover:underline cursor-pointer"
+            >
+              &larr; All projects
+            </button>
             <h1 className="font-display text-3xl sm:text-4xl font-bold text-sand-50 leading-tight">
               {project.title}
             </h1>
             <p className="text-[15px] text-sand-200">{statusSentence}</p>
           </div>
 
-          <div className="flex flex-col sm:items-end gap-1.5">
-            {role === 'builder' ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {role === 'builder' && (
               <>
-                <a
-                  href={`/c/${project.client_token_plain}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[40px] inline-flex items-center justify-center px-4 border-2 border-sand-50 text-sand-50 text-[14px] font-medium hover:bg-sand-50 hover:text-cobalt-800"
+                <button
+                  type="button"
+                  onClick={() => setInviteOpen(true)}
+                  className="min-h-[40px] px-4 bg-terracotta-600 text-sand-50 border border-cobalt-950 text-[14px] font-medium hover:bg-terracotta-700 cursor-pointer"
                 >
-                  Try as client
-                </a>
-                <span className="text-[13px] text-sand-200">You are the builder</span>
-              </>
-            ) : (
-              <>
-                {!isTokenRoute && (
+                  Invite client
+                </button>
+                {IS_DEMO_MODE && (
                   <button
                     type="button"
-                    onClick={() => setViewRole('builder')}
-                    className="min-h-[40px] px-4 border-2 border-sand-50 text-sand-50 text-[14px] font-medium hover:bg-sand-50 hover:text-cobalt-800 cursor-pointer"
+                    onClick={handleTryAsClient}
+                    className="min-h-[40px] px-3.5 border border-sand-50/70 text-sand-50 text-[14px] font-medium hover:bg-sand-50 hover:text-cobalt-800 cursor-pointer"
                   >
-                    Back to builder
+                    Try as client
                   </button>
                 )}
-                <span className="text-[13px] text-sand-200">
-                  Shared with you by BriefLoop Builder
-                </span>
               </>
             )}
+            <AccountMenu />
           </div>
         </div>
+
+        {confirmDemoClient && (
+          <div className="max-w-[900px] mx-auto mt-4 bg-sand-50 text-cobalt-800 border-2 border-terracotta-500 p-3 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-[14px]">
+              Open as {confirmDemoClient}? (demo only)
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDemoClient(null);
+                  window.open(`/login?as=client&project=${id}&demo=1`, '_blank', 'noopener,noreferrer');
+                }}
+                className="min-h-[40px] px-4 bg-terracotta-600 text-sand-50 text-[14px] cursor-pointer"
+              >
+                Open client tab
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDemoClient(null)}
+                className="min-h-[40px] px-3 border border-cobalt-800 text-[14px] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* Torn paper transition */}
       <div className="bg-sand-100 torn-edge-top -mt-4 pt-6 px-4 sm:px-8">
         <div className="max-w-[900px] mx-auto space-y-6">
-          {/* Desktop 5-tab bar */}
           <nav
             role="tablist"
             aria-label="Project Tabs"
@@ -245,7 +271,6 @@ export default function ProjectWorkspacePage() {
             })}
           </nav>
 
-          {/* Slim Next step strip on non-Overview tabs */}
           {tab !== 'overview' && (
             <NextStepCard
               bundle={activeBundle}
@@ -257,7 +282,6 @@ export default function ProjectWorkspacePage() {
             />
           )}
 
-          {/* Active Shared Tab */}
           <main>
             {tab === 'overview' && (
               <WorkbenchOverviewTab
@@ -294,7 +318,6 @@ export default function ProjectWorkspacePage() {
         </div>
       </div>
 
-      {/* Mobile bottom 5-tab bar */}
       <nav
         role="tablist"
         aria-label="Mobile Project Tabs"
@@ -322,6 +345,16 @@ export default function ProjectWorkspacePage() {
           );
         })}
       </nav>
+
+      {role === 'builder' && (
+        <InviteClientModal
+          projectId={project.id}
+          projectTitle={project.title}
+          defaultClientName={project.client_name}
+          open={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+        />
+      )}
     </div>
   );
 }

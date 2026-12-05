@@ -16,12 +16,11 @@ const LANDING_CHAPTERS = [
 export default function PullTabIndex({ activeChapter = 'cover' }) {
   const [open, setOpen] = useState(false);
   const { calmMode, toggleCalmMode, soundEnabled, toggleSound, playTactile } = useCalmMode();
-  const { viewRole, setViewRole } = useAppStore();
+  const { session } = useAppStore();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const isApp = location.pathname.startsWith('/app') || location.pathname.startsWith('/c/');
-  const isClientRoute = location.pathname.startsWith('/c/');
+  const isApp = location.pathname.startsWith('/app') || location.pathname.startsWith('/client');
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -129,43 +128,7 @@ export default function PullTabIndex({ activeChapter = 'cover' }) {
                   </button>
                 </div>
 
-                {isApp && !isClientRoute && (
-                  <div className="mt-4 p-3 bg-sand-200 border-2 border-cobalt-800">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-terracotta-700 mb-2">
-                      Demo Perspective Switch
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playTactile('stamp');
-                          setViewRole('builder');
-                        }}
-                        className={`font-mono text-xs uppercase py-2 border border-cobalt-800 cursor-pointer ${
-                          viewRole === 'builder'
-                            ? 'bg-cobalt-600 text-sand-50'
-                            : 'bg-sand-100 text-cobalt-800'
-                        }`}
-                      >
-                        Builder
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playTactile('stamp');
-                          setViewRole('client');
-                        }}
-                        className={`font-mono text-xs uppercase py-2 border border-cobalt-800 cursor-pointer ${
-                          viewRole === 'client'
-                            ? 'bg-terracotta-600 text-sand-50 font-bold'
-                            : 'bg-sand-100 text-cobalt-800'
-                        }`}
-                      >
-                        Client View
-                      </button>
-                    </div>
-                  </div>
-                )}
+                {/* Quick workspace / login action */}
 
                 {!isApp ? (
                   <ul className="mt-5 space-y-2">
@@ -252,11 +215,17 @@ export default function PullTabIndex({ activeChapter = 'cover' }) {
                       type="button"
                       onClick={() => {
                         setOpen(false);
-                        navigate('/app');
+                        navigate(
+                          session
+                            ? session.role === 'builder'
+                              ? '/app'
+                              : '/client'
+                            : '/login'
+                        );
                       }}
                       className="w-full bg-terracotta-600 text-sand-50 font-mono text-xs uppercase tracking-[0.16em] py-3 px-4 border-2 border-cobalt-950 shadow-paper-sm hover:bg-terracotta-700 cursor-pointer"
                     >
-                      Open Working App &rarr;
+                      {session ? `Open my workspace (${session.name})` : 'Log in'}
                     </button>
                   </div>
                 )}

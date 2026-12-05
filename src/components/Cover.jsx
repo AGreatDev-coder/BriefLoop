@@ -4,6 +4,7 @@ import { SceneWrapper } from './three/SceneWrapper';
 import { StampButton } from './PaperPrimitives';
 import { ConfirmedGlyph, MissingPunchGlyph, WaxSealDot } from './Glyphs';
 import { useCalmMode } from '../context/CalmModeContext';
+import { useAppStore } from '../store/useAppStore';
 
 const CrumpleHeroScene = lazy(() => import('./three/CrumpleHeroScene'));
 
@@ -38,6 +39,7 @@ function StaticCrumpleFallback({ unfolded, onToggle }) {
 export default function Cover() {
   const [unfolded, setUnfolded] = useState(false);
   const { calmMode, toggleCalmMode, soundEnabled, toggleSound } = useCalmMode();
+  const { session } = useAppStore();
   const navigate = useNavigate();
 
   const scrollToEngine = () => {
@@ -59,12 +61,12 @@ export default function Cover() {
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={toggleSound}
             aria-pressed={soundEnabled}
-            className="font-mono text-[11px] uppercase tracking-[0.14em] border border-sand-50/70 px-3 py-1 text-sand-50 hover:border-terracotta-300 hover:text-terracotta-300 cursor-pointer"
+            className="font-mono text-[11px] uppercase tracking-[0.14em] border border-sand-50/70 px-3 py-1.5 text-sand-50 hover:border-terracotta-300 hover:text-terracotta-300 cursor-pointer"
           >
             Sound: {soundEnabled ? 'On' : 'Off'}
           </button>
@@ -72,13 +74,22 @@ export default function Cover() {
             type="button"
             onClick={toggleCalmMode}
             aria-pressed={calmMode}
-            className={`font-mono text-[11px] uppercase tracking-[0.14em] border px-3 py-1 cursor-pointer ${
+            className={`font-mono text-[11px] uppercase tracking-[0.14em] border px-3 py-1.5 cursor-pointer ${
               calmMode
                 ? 'bg-terracotta-600 text-sand-50 border-sand-50'
                 : 'border-sand-50/70 text-sand-50 hover:border-terracotta-300'
             }`}
           >
             Calm: {calmMode ? 'On' : 'Off'}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              navigate(session ? (session.role === 'builder' ? '/app' : '/client') : '/login')
+            }
+            className="min-h-[38px] bg-terracotta-600 text-sand-50 border-2 border-cobalt-950 shadow-paper-sm px-4 py-1.5 text-[14px] font-medium hover:bg-terracotta-700 cursor-pointer"
+          >
+            {session ? `Workspace (${session.name.split(' ')[0]})` : 'Log in'}
           </button>
         </div>
       </div>
@@ -104,8 +115,15 @@ export default function Cover() {
               <StampButton onClick={scrollToEngine} variant="terracotta">
                 TRY THE BRIEF ENGINE
               </StampButton>
-              <StampButton onClick={() => navigate('/app')} variant="outlineOnCobalt">
-                OPEN THE APP &rarr;
+              <StampButton
+                onClick={() =>
+                  navigate(
+                    session ? (session.role === 'builder' ? '/app' : '/client') : '/login'
+                  )
+                }
+                variant="outlineOnCobalt"
+              >
+                {session ? `OPEN MY WORKSPACE (${session.name.split(' ')[0]})` : 'LOG IN'}
               </StampButton>
             </div>
           </div>
@@ -119,7 +137,7 @@ export default function Cover() {
           {/* Large overlapping terracotta stamp bridging headline & 3D paper */}
           <div className="hidden sm:block absolute -left-8 top-10 z-30 -rotate-[5deg] bg-terracotta-600 text-sand-50 border-2 border-cobalt-950 shadow-paper px-3.5 py-2 pointer-events-none">
             <span className="font-mono text-[11px] uppercase tracking-[0.16em] font-bold">
-              Hinglish · Zero Login
+              Hinglish · Invite-Link Join
             </span>
           </div>
 

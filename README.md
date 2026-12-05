@@ -27,12 +27,15 @@ npm run build
 
 ---
 
-## Demo Path (No Backend Required)
+## Demo Path & Credentials (No Backend Required)
+
+- **Demo Builder:** `builder@demo.briefloop` / `demo12345`
+- **Demo Client:** `client@demo.briefloop` / `demo12345`
 
 1. Open `/` — scroll through the compact landing page and try the live **Brief Engine** with any of the 20 sample requests (English, Hindi, Hinglish).
-2. Click **OPEN THE APP** (or go to `/app`).
+2. Click **LOG IN** (or go to `/login`) and use **Continue as demo builder** (or sign up a new builder at `/signup`).
 3. Click **Load Sample Project** to seed **KalaVastra Clothing Store** in IndexedDB.
-4. Open the **INDEX** pull-tab on the right edge (or press `I`) to switch between **Builder** and **Client View**, or copy the `/c/:token` link and open it in a second browser tab for live cross-tab sync (`BroadcastChannel` + `storage`).
+4. Click **Invite client** in the project header (or **Try as client** in demo mode) to open the Client view in a second browser tab with live cross-tab sync (`BroadcastChannel` + `storage`). Clients join with one invite link, set a password once, and never install anything.
 
 ---
 

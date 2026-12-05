@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../store/useAppStore';
 import { getLlmSettings, saveLlmSettings } from '../engine/llmAdapter';
 import PullTabIndex from '../components/PullTabIndex';
+import AccountMenu from '../components/AccountMenu';
 import { StampButton } from '../components/PaperPrimitives';
 import { HandInkArrow, StapleMark, WaxSealDot } from '../components/Glyphs';
 
@@ -95,6 +96,8 @@ export default function DashboardPage() {
               </button>
             </div>
           )}
+
+          <AccountMenu />
         </div>
       </div>
 
@@ -139,8 +142,8 @@ export default function DashboardPage() {
             Active <span className="italic font-normal text-terracotta-300">Briefs.</span>
           </h1>
           <p className="mt-2 text-sand-200 text-base max-w-xl">
-            Every project lives in your browser&rsquo;s IndexedDB. Open a folder, switch to Client
-            View via the right-edge Index tab, or load the sample Hinglish store.
+            Every project lives in your browser&rsquo;s IndexedDB. Open a folder, invite your
+            client with one link, or load the sample Hinglish store.
           </p>
         </div>
 

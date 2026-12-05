@@ -10,6 +10,7 @@ import {
   ProjectType,
   validateEvidenceQuote,
 } from '../engine/index';
+import { authApi, ForbiddenError, NotFoundError } from './auth';
 import { db } from './db';
 import { generateSampleScreenshotBlob, validateAndPrepareMedia } from './media';
 import {
@@ -117,19 +118,83 @@ function generateMilestonesFromRequirements(
   }));
 }
 
+async function requireBuilderSession() {
+  const session = authApi.getSession();
+  if (!session || session.role !== 'builder') {
+    throw new ForbiddenError('Only builders can perform this action.');
+  }
+  return session;
+}
+
+async function loadRawBundle(id: string): Promise<ProjectBundle | null> {
+  const found = await db.bundles.get(id);
+  if (!found) return null;
+  const { id: _ignored, ...rest } = found;
+  return rest;
+}
+
+async function requireMemberBundle(projectId: string): Promise<{ bundle: ProjectBundle; role: 'builder' | 'client'; userId: string }> {
+  const session = authApi.getSession();
+  if (!session) throw new ForbiddenError('Please log in first.');
+  const bundle = await loadRawBundle(projectId);
+  if (!bundle) throw new NotFoundError('You do not have access to this project.');
+
+  if (session.role === 'builder') {
+    if (bundle.project.builder_id && bundle.project.builder_id !== session.userId) {
+      throw new ForbiddenError('You do not have access to this project.');
+    }
+    return { bundle, role: 'builder', userId: session.userId };
+  }
+
+  const member = await db.project_members
+    .where('[project_id+user_id]')
+    .equals([projectId, session.userId])
+    .first();
+  if (!member || member.status !== 'joined') {
+    throw new ForbiddenError('You do not have access to this project.');
+  }
+  return { bundle, role: 'client', userId: session.userId };
+}
+
+async function requireBuilderBundle(projectId: string): Promise<ProjectBundle> {
+  const session = await requireBuilderSession();
+  const bundle = await loadRawBundle(projectId);
+  if (!bundle) throw new NotFoundError('You do not have access to this project.');
+  if (bundle.project.builder_id && bundle.project.builder_id !== session.userId) {
+    throw new ForbiddenError('You do not have access to this project.');
+  }
+  return bundle;
+}
+
 export const localAdapter: BriefLoopApi = {
   async listProjects(): Promise<ProjectRecord[]> {
+    const session = authApi.getSession();
+    if (!session) return [];
+
     const all = await db.bundles.toArray();
+    if (session.role === 'builder') {
+      return all
+        .map((b) => b.project)
+        .filter((p) => !p.builder_id || p.builder_id === session.userId)
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    }
+
+    const memberships = await db.project_members
+      .where('user_id')
+      .equals(session.userId)
+      .toArray();
+    const allowedIds = new Set(
+      memberships.filter((m) => m.status === 'joined').map((m) => m.project_id)
+    );
     return all
       .map((b) => b.project)
+      .filter((p) => allowedIds.has(p.id))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   },
 
   async getProject(id: string): Promise<ProjectBundle | null> {
-    const found = await db.bundles.get(id);
-    if (!found) return null;
-    const { id: _ignored, ...rest } = found;
-    return rest;
+    const { bundle } = await requireMemberBundle(id);
+    return bundle;
   },
 
   async getProjectByToken(token: string): Promise<ProjectBundle | null> {
@@ -144,6 +209,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async createProject(input): Promise<ProjectBundle> {
+    const session = await requireBuilderSession();
     const projectId = uuid();
     const token = randomToken();
     const tokenHash = await hashToken(token);
@@ -169,6 +235,7 @@ export const localAdapter: BriefLoopApi = {
       deadline_iso: input.deadline_iso || defaultDeadline,
       reminder_time: '19:00',
       preview_url: null,
+      builder_id: session.userId,
       created_at: createdAt,
       updated_at: createdAt,
     };
@@ -228,18 +295,28 @@ export const localAdapter: BriefLoopApi = {
       ],
     };
 
+    await db.project_members.put({
+      id: uuid(),
+      project_id: projectId,
+      user_id: session.userId,
+      role: 'builder',
+      status: 'joined',
+    });
+
     return saveBundle(bundle);
   },
 
   async deleteProject(id: string): Promise<void> {
+    await requireBuilderBundle(id);
     await db.bundles.delete(id);
     await db.media.where('project_id').equals(id).delete();
+    await db.project_members.where('project_id').equals(id).delete();
+    await db.invites.where('project_id').equals(id).delete();
     broadcastSync(id);
   },
 
   async revokeAndRegenerateToken(projectId: string): Promise<string> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     const token = randomToken();
     bundle.project.client_token_plain = token;
     bundle.project.client_token_hash = await hashToken(token);
@@ -249,8 +326,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async sendMessage(projectId, sender, text, questionKey): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const { bundle } = await requireMemberBundle(projectId);
 
     const cleanText = text.trim();
     const msgId = uuid();
@@ -329,8 +405,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async retractAutoMessage(projectId, messageId): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     bundle.messages = bundle.messages.map((m) =>
       m.id === messageId ? { ...m, retracted: true } : m
     );
@@ -339,8 +414,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async editAutoMessage(projectId, messageId, text): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     bundle.messages = bundle.messages.map((m) =>
       m.id === messageId ? { ...m, text: text.trim() } : m
     );
@@ -348,8 +422,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async acceptBriefUpdate(projectId, proposalId): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
 
     const prop = bundle.brief_updates_proposed.find((p) => p.id === proposalId);
     if (!prop || prop.status !== 'pending') return bundle;
@@ -385,8 +458,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async rejectBriefUpdate(projectId, proposalId): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
 
     const prop = bundle.brief_updates_proposed.find((p) => p.id === proposalId);
     if (!prop) return bundle;
@@ -396,8 +468,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async freezeBrief(projectId, overrideReason): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
 
     const nextVer = bundle.project.frozen_version + 1;
     bundle.project.frozen_version = nextVer;
@@ -425,8 +496,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async addMilestone(projectId, title, category = 'Custom'): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     bundle.milestones.push({
       id: uuid(),
       project_id: projectId,
@@ -441,8 +511,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async renameMilestone(projectId, milestoneId, title): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     bundle.milestones = bundle.milestones.map((m) =>
       m.id === milestoneId ? { ...m, title: title.trim() } : m
     );
@@ -450,15 +519,13 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async deleteMilestone(projectId, milestoneId): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     bundle.milestones = bundle.milestones.filter((m) => m.id !== milestoneId);
     return saveBundle(bundle);
   },
 
   async updateMilestoneStatus(projectId, milestoneId, status): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     bundle.milestones = bundle.milestones.map((m) =>
       m.id === milestoneId ? { ...m, status } : m
     );
@@ -467,8 +534,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async reorderMilestones(projectId, orderedIds): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     const map = new Map<string, MilestoneRecord>(bundle.milestones.map((m) => [m.id, m]));
     bundle.milestones = orderedIds
       .map((id, idx) => {
@@ -480,8 +546,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async approveMilestone(projectId, milestoneId): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const { bundle } = await requireMemberBundle(projectId);
     const approvedAt = nowIso();
     bundle.milestones = bundle.milestones.map((m) =>
       m.id === milestoneId ? { ...m, status: 'approved', approved_at: approvedAt } : m
@@ -491,16 +556,14 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async closeProject(projectId): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     bundle.project.status = 'closed';
     addActivity(bundle, 'builder', 'Project closed', 'All steps approved and project closed.');
     return saveBundle(bundle);
   },
 
   async postDailyUpdate(projectId, input): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
 
     if (bundle.daily_updates.some((u) => u.date === input.date)) {
       throw new Error(`An update already exists for ${input.date}. Only one proof per day is allowed.`);
@@ -550,8 +613,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async toggleOffDay(projectId, date): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     const exists = bundle.project.off_days.includes(date);
     bundle.project.off_days = exists
       ? bundle.project.off_days.filter((d) => d !== date)
@@ -560,8 +622,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async reactToDailyUpdate(projectId, updateId, kind, comment): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const { bundle } = await requireMemberBundle(projectId);
     bundle.daily_updates = bundle.daily_updates.map((u) =>
       u.id === updateId
         ? {
@@ -589,8 +650,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async submitFeedback(projectId, input): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const { bundle } = await requireMemberBundle(projectId);
 
     const latestFrozen = bundle.brief_versions[bundle.brief_versions.length - 1];
     const frozenReqs = latestFrozen ? latestFrozen.requirements : bundle.requirements;
@@ -628,8 +688,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async decideChangeRequest(projectId, feedbackId, decision, priceAmount): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
 
     const fb = bundle.feedback.find((f) => f.id === feedbackId);
     if (!fb) return bundle;
@@ -682,8 +741,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async setPreviewUrl(projectId, url): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     bundle.project.preview_url = url ? url.trim() : null;
     addActivity(
       bundle,
@@ -695,8 +753,7 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async markPreviewVersion(projectId, note): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     if (!bundle.project.preview_url) {
       throw new Error('Save a preview link before marking a new version.');
     }
@@ -723,18 +780,18 @@ export const localAdapter: BriefLoopApi = {
   },
 
   async listPreviewVersions(projectId) {
-    const bundle = await this.getProject(projectId);
+    const { bundle } = await requireMemberBundle(projectId);
     return bundle?.preview_versions || [];
   },
 
   async updateSettings(projectId, patch): Promise<ProjectBundle> {
-    const bundle = await this.getProject(projectId);
-    if (!bundle) throw new Error('Project not found');
+    const bundle = await requireBuilderBundle(projectId);
     bundle.project = { ...bundle.project, ...patch };
     return saveBundle(bundle);
   },
 
   async loadSampleProject(): Promise<ProjectBundle> {
+    await authApi.ensureDemoSeed();
     const rawMsg =
       'Bhai ek website chahiye mere clothing store ke liye, modern look aur simple navigation ho. 4 pages honge (Home, Shop, About, Contact) aur WhatsApp order button chahiye. Next month tak live karni hai, photos main Friday tak bhej dunga. Budget around 25k hai, ASAP start karte hain.';
     const bundle = await this.createProject({
@@ -743,6 +800,15 @@ export const localAdapter: BriefLoopApi = {
       raw_message: rawMsg,
       override_type: 'ecommerce',
       deadline_iso: format(addDays(new Date(), 14), 'yyyy-MM-dd'),
+    });
+
+    // Attach demo client as a joined member
+    await db.project_members.put({
+      id: uuid(),
+      project_id: bundle.project.id,
+      user_id: 'demo-client-id',
+      role: 'client',
+      status: 'joined',
     });
 
     // Resolve one open item via chat history so it is half-resolved
@@ -760,7 +826,7 @@ export const localAdapter: BriefLoopApi = {
       }
     }
 
-    const updated = (await this.getProject(bundle.project.id))!;
+    const updated = (await loadRawBundle(bundle.project.id))!;
 
     // Seed 3 daily updates across 4 days (leaving day -2 empty so NO UPDATE card appears!)
     const dayOffsets = [3, 2, 0];
@@ -821,6 +887,11 @@ export const localAdapter: BriefLoopApi = {
   async resetDemoData(): Promise<void> {
     await db.bundles.clear();
     await db.media.clear();
+    await db.project_members.clear();
+    await db.invites.clear();
+    await db.users.clear();
+    authApi.signOut();
+    await authApi.ensureDemoSeed();
     broadcastSync();
   },
 };

@@ -2,6 +2,7 @@ import React, { lazy, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { analyzeBrief, PROJECT_TYPE_LABELS } from '../engine/index';
 import { SAMPLE_FIXTURES } from '../engine/fixtures';
+import { authApi } from '../api/auth';
 import { useAppStore } from '../store/useAppStore';
 import { AssumedGlyph, ConfirmedGlyph, MissingPunchGlyph, TallyPriority } from './Glyphs';
 import { StampButton } from './PaperPrimitives';
@@ -46,6 +47,7 @@ export default function BriefEngineDemo() {
   const [saving, setSaving] = useState(false);
 
   const createProject = useAppStore((s) => s.createProject);
+  const refreshSession = useAppStore((s) => s.refreshSession);
   const navigate = useNavigate();
 
   const result = useMemo(
@@ -76,6 +78,10 @@ export default function BriefEngineDemo() {
     if (!input.trim()) return;
     setSaving(true);
     try {
+      if (!authApi.getSession()) {
+        await authApi.loginAsDemo('builder');
+        refreshSession();
+      }
       const bundle = await createProject({
         title: `${result.typeLabel.split('/')[0].trim()} Brief`,
         client_name: 'Demo Client',

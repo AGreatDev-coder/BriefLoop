@@ -54,7 +54,7 @@ export default function FourInOneStrip() {
         </div>
 
         <p className="font-mono text-xs uppercase tracking-[0.14em] bg-cobalt-800 text-sand-50 px-3.5 py-2 shadow-paper-sm">
-          −72% rework* · 4m intake* · 0 client logins
+          −72% rework* · 4m intake* · Invite-link join
         </p>
       </div>
 
