@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { getClientProfile } from '../api/marketplace';
+import { api } from '../api';
 import type { ClientProfileRecord } from '../api/types';
 import { useAppStore } from '../store/useAppStore';
 import AccountMenu from '../components/AccountMenu';
@@ -15,7 +15,7 @@ export default function PublicClientProfilePage() {
 
   useEffect(() => {
     if (!clientId) return;
-    getClientProfile(clientId).then(setProfile);
+    api.getClientProfile(clientId).then(setProfile);
   }, [clientId]);
 
   if (!profile) {

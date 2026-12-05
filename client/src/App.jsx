@@ -4,7 +4,9 @@ import { CalmModeProvider } from './context/CalmModeContext';
 import { PaperPenCursor } from './components/PaperPrimitives';
 import PaperNotice from './components/PaperNotice';
 import { RequireRole } from './components/RouteGuards';
+import { isHttpApiMode } from './api';
 import { authApi } from './api/auth';
+import { useAppStore } from './store/useAppStore';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
@@ -25,12 +27,26 @@ function LegacyClientRedirect() {
 }
 
 export default function App() {
+  const { sessionReady, restoreSession } = useAppStore();
+
   useEffect(() => {
-    const isDemo = import.meta.env?.VITE_DEMO_MODE !== 'false';
-    if (isDemo) {
-      authApi.ensureDemoSeed();
+    if (isHttpApiMode) {
+      restoreSession();
+    } else {
+      const isDemo = import.meta.env?.VITE_DEMO_MODE !== 'false';
+      if (isDemo) {
+        authApi.ensureDemoSeed();
+      }
     }
-  }, []);
+  }, [restoreSession]);
+
+  if (!sessionReady) {
+    return (
+      <div className="min-h-screen bg-sand-100 text-cobalt-800 flex items-center justify-center font-mono text-xs uppercase tracking-widest">
+        Restoring session...
+      </div>
+    );
+  }
 
   return (
     <CalmModeProvider>

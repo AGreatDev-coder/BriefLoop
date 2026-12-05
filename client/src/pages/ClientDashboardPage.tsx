@@ -1,13 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { api } from '../api';
 import { useAppStore } from '../store/useAppStore';
-import {
-  getClientProfile,
-  listClientRequests,
-  listSavedBuilders,
-  removeSavedBuilder,
-  saveBuilder,
-} from '../api/marketplace';
 import type {
   BuilderProfileRecord,
   ClientProfileRecord,
@@ -40,9 +34,9 @@ export default function ClientDashboardPage() {
     if (!session) return;
     await fetchProjects();
     const [prof, saved, reqs] = await Promise.all([
-      getClientProfile(session.userId),
-      listSavedBuilders(session.userId),
-      listClientRequests(session.userId),
+      api.getMyClientProfile(),
+      api.listSavedBuilders(session.userId),
+      api.listClientRequests(session.userId),
     ]);
     setClientProfile(prof);
     setSavedItems(saved);
@@ -77,10 +71,10 @@ export default function ClientDashboardPage() {
   const handleToggleSave = async (builder: BuilderProfileRecord) => {
     if (!session) return;
     if (savedIds.has(builder.user_id)) {
-      await removeSavedBuilder(session.userId, builder.user_id);
+      await api.removeSavedBuilder(session.userId, builder.user_id);
       setNotice(`Removed ${builder.full_name} from Saved Builders.`);
     } else {
-      await saveBuilder(session.userId, builder.user_id);
+      await api.saveBuilder(session.userId, builder.user_id);
       setNotice(`Saved ${builder.full_name} to your shortlist.`);
     }
     await loadClientWorkspace();
@@ -299,7 +293,7 @@ export default function ClientDashboardPage() {
               items={savedItems}
               onRemove={async (builderId) => {
                 if (!session) return;
-                await removeSavedBuilder(session.userId, builderId);
+                await api.removeSavedBuilder(session.userId, builderId);
                 await loadClientWorkspace();
               }}
               onSendRequest={(b) => setRequestTarget(b)}

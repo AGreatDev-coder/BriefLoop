@@ -21,6 +21,9 @@ import { generateSampleScreenshotBlob, validateAndPrepareMedia } from './media';
 import {
   BriefLoopApi,
   BriefUpdateProposed,
+  BuilderDiscoveryFilters,
+  BuilderProfileRecord,
+  ClientProfileRecord,
   DailyUpdateRecord,
   MilestoneRecord,
   ProjectBundle,
@@ -1061,5 +1064,128 @@ export const localAdapter: BriefLoopApi = {
     authApi.signOut();
     await authApi.ensureDemoSeed();
     broadcastSync();
+  },
+
+  async getBuilderProfile(builderId: string) {
+    const m = await import('./marketplace');
+    return m.getBuilderProfile(builderId);
+  },
+
+  async getMyBuilderProfile() {
+    const session = await requireBuilderSession();
+    const m = await import('./marketplace');
+    return m.getBuilderProfile(session.userId);
+  },
+
+  async upsertBuilderProfile(userId: string, patch: Partial<BuilderProfileRecord>) {
+    const m = await import('./marketplace');
+    return m.upsertBuilderProfile(userId, patch);
+  },
+
+  async getClientProfile(clientId: string) {
+    const m = await import('./marketplace');
+    return m.getClientProfile(clientId);
+  },
+
+  async getMyClientProfile() {
+    const session = authApi.getSession();
+    if (!session) throw new ForbiddenError('Please log in first.');
+    const m = await import('./marketplace');
+    return m.getClientProfile(session.userId);
+  },
+
+  async upsertClientProfile(userId: string, patch: Partial<ClientProfileRecord>) {
+    const m = await import('./marketplace');
+    return m.upsertClientProfile(userId, patch);
+  },
+
+  async discoverBuilders(
+    filters: BuilderDiscoveryFilters,
+    clientProfile?: ClientProfileRecord | null
+  ) {
+    const m = await import('./marketplace');
+    return m.discoverBuilders(filters, clientProfile);
+  },
+
+  async listSavedBuilders(clientId?: string) {
+    const id = clientId || authApi.getSession()?.userId;
+    if (!id) return [];
+    const m = await import('./marketplace');
+    return m.listSavedBuilders(id);
+  },
+
+  async saveBuilder(clientId: string, builderId: string, folder?: string, note?: string) {
+    const m = await import('./marketplace');
+    return m.saveBuilder(clientId, builderId, folder, note);
+  },
+
+  async removeSavedBuilder(clientId: string, builderId: string) {
+    const m = await import('./marketplace');
+    return m.removeSavedBuilder(clientId, builderId);
+  },
+
+  async updateSavedBuilderMeta(idOrBuilderId: string, patch) {
+    const m = await import('./marketplace');
+    return m.updateSavedBuilderMeta(idOrBuilderId, patch);
+  },
+
+  async compareBuilders(builderIds: string[]) {
+    const m = await import('./marketplace');
+    return Promise.all(builderIds.map((id) => m.getBuilderProfile(id)));
+  },
+
+  async sendProjectRequest(input) {
+    const m = await import('./marketplace');
+    return m.sendProjectRequestToBuilder(input);
+  },
+
+  async listClientRequests(clientId?: string) {
+    const id = clientId || authApi.getSession()?.userId;
+    if (!id) return [];
+    const m = await import('./marketplace');
+    return m.listClientRequests(id);
+  },
+
+  async respondToProjectRequest(requestId, action, note) {
+    const m = await import('./marketplace');
+    return m.respondToProjectRequest(requestId, action, note);
+  },
+
+  async cancelProjectRequest(requestId) {
+    const req = await db.project_requests.get(requestId);
+    if (!req) throw new NotFoundError('Project request not found.');
+    await db.project_requests.update(requestId, { status: 'cancelled' });
+    return (await db.project_requests.get(requestId))!;
+  },
+
+  async listNotifications() {
+    return { notifications: [], unreadCount: 0 };
+  },
+
+  async markNotificationRead() {},
+  async markAllNotificationsRead() {},
+
+  async getRatingAnalytics() {
+    const session = await requireBuilderSession();
+    return buildScoreSummaryForUser(session.userId);
+  },
+
+  async getBuilderDashboard() {
+    const [bundles, buildScore, projectRequests] = await Promise.all([
+      this.listProjectBundles(),
+      this.getBuildScoreSummary(),
+      this.listProjectRequests(),
+    ]);
+    return { bundles, buildScore, projectRequests };
+  },
+
+  async getClientDashboard() {
+    const session = authApi.getSession();
+    const [projects, requests, saved] = await Promise.all([
+      this.listProjects(),
+      session ? this.listClientRequests(session.userId) : Promise.resolve([]),
+      session ? this.listSavedBuilders(session.userId) : Promise.resolve([]),
+    ]);
+    return { projects, requests, saved };
   },
 };

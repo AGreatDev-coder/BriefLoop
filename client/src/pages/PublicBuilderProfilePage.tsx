@@ -1,11 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import {
-  getBuilderProfile,
-  listSavedBuilders,
-  removeSavedBuilder,
-  saveBuilder,
-} from '../api/marketplace';
+import { api } from '../api';
 import type { BuilderProfileRecord } from '../api/types';
 import { useAppStore } from '../store/useAppStore';
 import AccountMenu from '../components/AccountMenu';
@@ -25,12 +20,12 @@ export default function PublicBuilderProfilePage() {
 
   useEffect(() => {
     if (!builderId) return;
-    getBuilderProfile(builderId).then(setProfile);
+    api.getBuilderProfile(builderId).then(setProfile);
   }, [builderId]);
 
   useEffect(() => {
     if (!session || !builderId) return;
-    listSavedBuilders(session.userId).then((list) => {
+    api.listSavedBuilders(session.userId).then((list) => {
       setIsSaved(list.some((item) => item.builder.user_id === builderId));
     });
   }, [session, builderId]);
@@ -51,11 +46,11 @@ export default function PublicBuilderProfilePage() {
       return;
     }
     if (isSaved) {
-      await removeSavedBuilder(session.userId, profile.user_id);
+      await api.removeSavedBuilder(session.userId, profile.user_id);
       setIsSaved(false);
       setNotice('Removed from Saved Builders.');
     } else {
-      await saveBuilder(session.userId, profile.user_id);
+      await api.saveBuilder(session.userId, profile.user_id);
       setIsSaved(true);
       setNotice('Saved builder to your shortlist.');
     }

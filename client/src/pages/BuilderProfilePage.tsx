@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { api } from '../api';
 import {
   computeBuilderProfileCompletion,
-  getBuilderProfile,
   STANDARD_CATEGORIES,
-  upsertBuilderProfile,
 } from '../api/marketplace';
 import type {
   AvailabilityStatus,
@@ -60,7 +59,7 @@ export default function BuilderProfilePage() {
 
   useEffect(() => {
     if (!session) return;
-    getBuilderProfile(session.userId).then(setProfile);
+    api.getMyBuilderProfile().then(setProfile);
   }, [session]);
 
   if (!profile || !session) {
@@ -78,7 +77,7 @@ export default function BuilderProfilePage() {
     setError(null);
     setSavedMsg(null);
     try {
-      const updated = await upsertBuilderProfile(session.userId, {
+      const updated = await api.upsertBuilderProfile(session.userId, {
         ...profile,
         published: publishOverride !== undefined ? publishOverride : profile.published,
       });

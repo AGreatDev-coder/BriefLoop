@@ -1,0 +1,743 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  BUILDER
+  CLIENT
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum ExperienceLevel {
+  Beginner
+  Intermediate
+  Advanced
+  Expert
+}
+
+enum AvailabilityStatus {
+  Available
+  Limited_Availability
+  Unavailable
+}
+
+enum ClientType {
+  Individual
+  Startup
+  Agency
+  Enterprise
+}
+
+enum ProjectType {
+  website
+  ecommerce
+  app
+  logo
+  video
+  custom
+}
+
+enum ProjectStatus {
+  draft
+  active
+  closed
+}
+
+enum ProjectWeight {
+  Light
+  Medium
+  Heavy
+  Critical
+}
+
+enum MilestoneStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  APPROVED
+}
+
+enum RequirementTag {
+  confirmed
+  assumed
+  missing
+}
+
+enum PriorityLevel {
+  critical
+  important
+  nice
+}
+
+enum RequirementSource {
+  engine
+  chat
+  manual
+  change_request
+  llm
+}
+
+enum ProposalStatus {
+  pending
+  accepted
+  rejected
+}
+
+enum SenderRole {
+  BUILDER
+  CLIENT
+  SYSTEM
+}
+
+enum FeedbackTargetType {
+  update
+  milestone
+  preview
+  brief
+}
+
+enum FeedbackClassification {
+  TWEAK
+  CHANGE_REQUEST
+  NEEDS_DECISION
+}
+
+enum FeedbackDecision {
+  ACCEPTED
+  PRICED
+  DECLINED
+}
+
+enum ProjectRequestStatus {
+  PENDING
+  CLARIFICATION_REQUESTED
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+enum MemberStatus {
+  INVITED
+  JOINED
+}
+
+enum InvitationStatus {
+  PENDING
+  USED
+  EXPIRED
+  REVOKED
+}
+
+enum ReactionKind {
+  looks_good
+  suggest_change
+}
+
+enum MediaScope {
+  PROFILE_AVATAR
+  PORTFOLIO
+  PROJECT_ATTACHMENT
+  DAILY_UPDATE
+}
+
+enum NotificationType {
+  PROJECT_REQUEST_NEW
+  PROJECT_REQUEST_ACCEPTED
+  PROJECT_REQUEST_REJECTED
+  PROJECT_REQUEST_CLARIFICATION
+  PROJECT_REQUEST_CANCELLED
+  NEW_MESSAGE
+  DAILY_UPDATE
+  MILESTONE_APPROVED
+  DEADLINE_REMINDER
+  PROJECT_COMPLETED
+  RATING_CHANGED
+}
+
+model User {
+  id            String        @id @default(uuid())
+  name          String
+  email         String        @unique
+  passwordHash  String        @map("password_hash")
+  emailVerified Boolean       @default(false) @map("email_verified")
+  roles         UserRole[]    @default([BUILDER])
+  accountStatus AccountStatus @default(ACTIVE) @map("account_status")
+  lastActiveAt  DateTime      @default(now()) @map("last_active_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  refreshSessions       RefreshSession[]
+  builderProfile        BuilderProfile?
+  clientProfile         ClientProfile?
+  ownedProjects         Project[]                @relation("BuilderProjects")
+  clientProjects        Project[]                @relation("ClientProjects")
+  projectMemberships    ProjectMember[]
+  createdInvitations    ProjectInvitation[]
+  sentMessages          Message[]
+  dailyUpdates          DailyUpdate[]
+  feedbackAuthored      Feedback[]
+  sentRequests          ProjectRequest[]         @relation("ClientRequests")
+  receivedRequests      ProjectRequest[]         @relation("BuilderRequests")
+  savedBuildersAsClient SavedBuilder[]           @relation("ClientSavedBuilders")
+  ratingTransactions    BuildRatingTransaction[]
+  mediaUploads          MediaAsset[]
+  notifications         Notification[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model RefreshSession {
+  id                String    @id @default(uuid())
+  userId            String    @map("user_id")
+  tokenHash         String    @unique @map("token_hash")
+  familyId          String    @map("family_id")
+  activeRole        UserRole  @default(BUILDER) @map("active_role")
+  expiresAt         DateTime  @map("expires_at")
+  revokedAt         DateTime? @map("revoked_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  deviceInformation String?   @map("device_information")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_sessions")
+}
+
+model LoginAttempt {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  failCount    Int       @default(0) @map("fail_count")
+  windowStart  DateTime  @default(now()) @map("window_start")
+  blockedUntil DateTime? @map("blocked_until")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("login_attempts")
+}
+
+model BuilderProfile {
+  id                  String             @id @default(uuid())
+  userId              String             @unique @map("user_id")
+  fullName            String             @map("full_name")
+  avatarUrl           String?            @map("avatar_url")
+  professionalTitle   String             @default("Independent Builder") @map("professional_title")
+  bio                 String             @default("")
+  location            String?
+  experienceLevel     ExperienceLevel    @default(Intermediate) @map("experience_level")
+  availability        AvailabilityStatus @default(Available)
+  published           Boolean            @default(false)
+  memberSince         String             @map("member_since")
+  primarySkills       String[]           @default([]) @map("primary_skills")
+  secondarySkills     String[]           @default([]) @map("secondary_skills")
+  languages           String[]           @default([])
+  frameworks          String[]           @default([])
+  tools               String[]           @default([])
+  specializations     String[]           @default([])
+  preferredCategories String[]           @default([]) @map("preferred_categories")
+  preferredWorkload   String?            @default("Medium") @map("preferred_workload")
+  buildRating         Int                @default(1000) @map("build_rating")
+  completedProjects   Int                @default(0) @map("completed_projects")
+  onTimeRate          Int                @default(100) @map("on_time_rate")
+  updateConsistency   Int                @default(100) @map("update_consistency")
+  weightExperience    Json               @default("{\"Light\":0,\"Medium\":0,\"Heavy\":0,\"Critical\":0}") @map("weight_experience")
+  lastActiveAt        DateTime           @default(now()) @map("last_active_at")
+  createdAt           DateTime           @default(now()) @map("created_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
+
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  services        BuilderService[]
+  portfolio       PortfolioProject[]
+  savedByClients  SavedBuilder[]     @relation("BuilderSavedByClients")
+
+  @@index([published, availability, experienceLevel])
+  @@index([published, buildRating])
+  @@index([published, lastActiveAt])
+  @@map("builder_profiles")
+}
+
+model ClientProfile {
+  id                    String          @id @default(uuid())
+  userId                String          @unique @map("user_id")
+  fullName              String          @map("full_name")
+  avatarUrl             String?         @map("avatar_url")
+  companyName           String?         @map("company_name")
+  clientType            ClientType      @default(Individual) @map("client_type")
+  bio                   String          @default("")
+  location              String?
+  websiteUrl            String?         @map("website_url")
+  published             Boolean         @default(true)
+  showHistoryPublicly   Boolean         @default(true) @map("show_history_publicly")
+  interestedCategories  String[]        @default(["Web Development"]) @map("interested_categories")
+  preferredTechnologies String[]        @default(["React", "Node.js"]) @map("preferred_technologies")
+  budgetRange           String          @default("₹15,000 – ₹50,000") @map("budget_range")
+  preferredDuration     String          @default("2–4 weeks") @map("preferred_duration")
+  preferredExperience   String          @default("Any") @map("preferred_experience")
+  createdAt             DateTime        @default(now()) @map("created_at")
+  updatedAt             DateTime        @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([published])
+  @@map("client_profiles")
+}
+
+model BuilderService {
+  id           String   @id @default(uuid())
+  builderId    String   @map("builder_id")
+  title        String
+  description  String   @default("")
+  category     String
+  priceMin     Int?     @map("price_min")
+  priceMax     Int?     @map("price_max")
+  priceLabel   String?  @map("price_label")
+  deliveryDays Int      @default(14) @map("delivery_days")
+  technologies String[] @default([])
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  builder BuilderProfile @relation(fields: [builderId], references: [id], onDelete: Cascade)
+
+  @@index([builderId])
+  @@index([category])
+  @@map("builder_services")
+}
+
+model PortfolioProject {
+  id                  String   @id @default(uuid())
+  builderId           String   @map("builder_id")
+  title               String
+  description         String   @default("")
+  coverImage          String?  @map("cover_image")
+  techStack           String[] @default([]) @map("tech_stack")
+  category            String
+  liveUrl             String?  @map("live_url")
+  githubUrl           String?  @map("github_url")
+  completionDate      String   @map("completion_date")
+  screenshots         String[] @default([])
+  isVerifiedClientWork Boolean @default(false) @map("is_verified_client_work")
+  verifiedProjectId   String?  @unique @map("verified_project_id")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  builder         BuilderProfile @relation(fields: [builderId], references: [id], onDelete: Cascade)
+  verifiedProject Project?       @relation(fields: [verifiedProjectId], references: [id], onDelete: SetNull)
+
+  @@index([builderId])
+  @@map("portfolio_projects")
+}
+
+model Project {
+  id                    String        @id @default(uuid())
+  builderId             String        @map("builder_id")
+  clientId              String?       @map("client_id")
+  title                 String
+  description           String        @default("")
+  clientName            String        @map("client_name")
+  projectType           ProjectType   @map("project_type")
+  status                ProjectStatus @default(active)
+  rawMessage            String        @map("raw_message")
+  clarityScore          Int           @default(0) @map("clarity_score")
+  redFlags              Json          @default("[]") @map("red_flags")
+  definitionOfDone      String[]      @default([]) @map("definition_of_done")
+  frozenVersion         Int           @default(0) @map("frozen_version")
+  clientTokenHash       String        @map("client_token_hash")
+  clientTokenPlain      String?       @map("client_token_plain")
+  offDays               String[]      @default([]) @map("off_days")
+  deadline              DateTime
+  deadlineIso           String        @map("deadline_iso")
+  approvedExtensionDays Int           @default(0) @map("approved_extension_days")
+  projectWeight         ProjectWeight @default(Medium) @map("project_weight")
+  budget                String?
+  progress              Int           @default(0)
+  workingDays           Int[]         @default([1, 2, 3, 4, 5]) @map("working_days")
+  updateDeadlineHour    Int           @default(20) @map("update_deadline_hour")
+  reminderTime          String        @default("19:00") @map("reminder_time")
+  previewUrl            String?       @map("preview_url")
+  paused                Boolean       @default(false)
+  cancelled             Boolean       @default(false)
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
+  completedAt           DateTime?     @map("completed_at")
+  pausedAt              DateTime?     @map("paused_at")
+  cancelledAt           DateTime?     @map("cancelled_at")
+
+  builder            User                     @relation("BuilderProjects", fields: [builderId], references: [id], onDelete: Cascade)
+  client             User?                    @relation("ClientProjects", fields: [clientId], references: [id], onDelete: SetNull)
+  requirements       ProjectRequirement[]
+  openItems          OpenItem[]
+  briefUpdates       BriefUpdateProposal[]
+  briefVersions      BriefVersion[]
+  milestones         Milestone[]
+  dailyUpdates       DailyUpdate[]
+  previewVersions    PreviewVersion[]
+  messages           Message[]
+  feedback           Feedback[]
+  activityLogs       ActivityLog[]
+  members            ProjectMember[]
+  invitations        ProjectInvitation[]
+  sourceRequest      ProjectRequest?
+  ratingTransactions BuildRatingTransaction[]
+  verifiedPortfolio  PortfolioProject?
+  mediaAssets        MediaAsset[]
+
+  @@index([builderId, status])
+  @@index([clientId, status])
+  @@index([clientTokenHash])
+  @@index([status, paused, cancelled, deadline])
+  @@map("projects")
+}
+
+model ProjectRequirement {
+  id                String            @id @default(uuid())
+  projectId         String            @map("project_id")
+  checklistKey      String            @map("checklist_key")
+  category          String
+  title             String
+  description       String
+  tag               RequirementTag
+  priority          PriorityLevel
+  evidenceQuote     String?           @map("evidence_quote")
+  source            RequirementSource @default(engine)
+  requirementStatus String            @default("active") @map("requirement_status")
+  orderIndex        Int               @default(0) @map("order_index")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("project_requirements")
+}
+
+model OpenItem {
+  id           String        @id @default(uuid())
+  projectId    String        @map("project_id")
+  checklistKey String        @map("checklist_key")
+  title        String
+  priority     PriorityLevel
+  question     String
+  resolved     Boolean       @default(false)
+  answerQuote  String?       @map("answer_quote")
+  orderIndex   Int           @default(0) @map("order_index")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("open_items")
+}
+
+model BriefUpdateProposal {
+  id           String         @id @default(uuid())
+  projectId    String         @map("project_id")
+  messageId    String         @map("message_id")
+  checklistKey String         @map("checklist_key")
+  title        String
+  quote        String
+  status       ProposalStatus @default(pending)
+  createdAt    DateTime       @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+  @@map("brief_update_proposals")
+}
+
+model BriefVersion {
+  id               String   @id @default(uuid())
+  projectId        String   @map("project_id")
+  version          Int
+  frozenAt         DateTime @default(now()) @map("frozen_at")
+  overrideReason   String?  @map("override_reason")
+  clarityScore     Int      @map("clarity_score")
+  requirements     Json
+  definitionOfDone String[] @default([]) @map("definition_of_done")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, version])
+  @@map("brief_versions")
+}
+
+model Milestone {
+  id         String          @id @default(uuid())
+  projectId  String          @map("project_id")
+  title      String
+  category   String          @default("Custom")
+  status     MilestoneStatus @default(TODO)
+  order      Int             @default(0)
+  notes      String[]        @default([])
+  approvedAt DateTime?       @map("approved_at")
+  createdAt  DateTime        @default(now()) @map("created_at")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, order])
+  @@map("milestones")
+}
+
+model DailyUpdate {
+  id                   String   @id @default(uuid())
+  projectId            String   @map("project_id")
+  builderId            String   @map("builder_id")
+  date                 String
+  note                 String
+  clientSummary        String   @map("client_summary")
+  pendingTasks         String?  @map("pending_tasks")
+  blockers             String?
+  nextActions          String?  @map("next_actions")
+  progressPercent      Int?     @map("progress_percent")
+  suggestedMilestoneId String?  @map("suggested_milestone_id")
+  suggestedStatus      String?  @map("suggested_status")
+  mediaId              String?  @map("media_id")
+  mediaType            String?  @map("media_type")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  project   Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  builder   User                  @relation(fields: [builderId], references: [id], onDelete: Cascade)
+  media     MediaAsset?           @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  reactions DailyUpdateReaction[]
+
+  @@unique([projectId, date])
+  @@index([projectId, createdAt])
+  @@map("daily_updates")
+}
+
+model DailyUpdateReaction {
+  id        String       @id @default(uuid())
+  updateId  String       @map("update_id")
+  userId    String?      @map("user_id")
+  kind      ReactionKind
+  comment   String?
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  dailyUpdate DailyUpdate @relation(fields: [updateId], references: [id], onDelete: Cascade)
+
+  @@index([updateId])
+  @@map("daily_update_reactions")
+}
+
+model PreviewVersion {
+  id        String   @id @default(uuid())
+  projectId String   @map("project_id")
+  version   Int
+  url       String
+  note      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, version])
+  @@map("preview_versions")
+}
+
+model Message {
+  id         String     @id @default(uuid())
+  projectId  String     @map("project_id")
+  senderId   String?    @map("sender_id")
+  senderRole SenderRole @map("sender_role")
+  message    String
+  isAuto     Boolean    @default(false) @map("is_auto")
+  retracted  Boolean    @default(false)
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sender  User?   @relation(fields: [senderId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@map("messages")
+}
+
+model Feedback {
+  id               String                 @id @default(uuid())
+  projectId        String                 @map("project_id")
+  authorId         String?                @map("author_id")
+  targetType       FeedbackTargetType     @map("target_type")
+  targetId         String                 @map("target_id")
+  targetLabel      String                 @map("target_label")
+  previewVersionId String?                @map("preview_version_id")
+  text             String
+  classification   FeedbackClassification
+  confidence       Float
+  reason           String
+  decision         FeedbackDecision?
+  priceAmount      String?                @map("price_amount")
+  createdAt        DateTime               @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author  User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@map("feedback")
+}
+
+model ActivityLog {
+  id        String     @id @default(uuid())
+  projectId String     @map("project_id")
+  actor     SenderRole
+  action    String
+  detail    String
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@map("activity_logs")
+}
+
+model ProjectRequest {
+  id                  String               @id @default(uuid())
+  clientId            String               @map("client_id")
+  builderId           String               @map("builder_id")
+  clientName          String               @map("client_name")
+  title               String
+  description         String
+  category            String?
+  budget              String
+  expectedDeadline    String               @map("expected_deadline")
+  features            String[]             @default([])
+  projectWeight       ProjectWeight        @default(Medium) @map("project_weight")
+  deliverables        String[]             @default([])
+  attachments         String[]             @default([])
+  additionalNotes     String?              @map("additional_notes")
+  builderResponseNote String?              @map("builder_response_note")
+  projectId           String?              @unique @map("project_id")
+  status              ProjectRequestStatus @default(PENDING)
+  receivedAt          DateTime             @default(now()) @map("received_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+
+  client  User     @relation("ClientRequests", fields: [clientId], references: [id], onDelete: Cascade)
+  builder User     @relation("BuilderRequests", fields: [builderId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([builderId, status, receivedAt])
+  @@index([clientId, status, receivedAt])
+  @@map("project_requests")
+}
+
+model SavedBuilder {
+  id        String   @id @default(uuid())
+  clientId  String   @map("client_id")
+  builderId String   @map("builder_id")
+  folder    String   @default("Shortlist")
+  note      String?
+  savedAt   DateTime @default(now()) @map("saved_at")
+
+  client  User           @relation("ClientSavedBuilders", fields: [clientId], references: [id], onDelete: Cascade)
+  builder BuilderProfile @relation("BuilderSavedByClients", fields: [builderId], references: [userId], onDelete: Cascade)
+
+  @@unique([clientId, builderId])
+  @@index([clientId, savedAt])
+  @@map("saved_builders")
+}
+
+model BuildRatingTransaction {
+  id                   String        @id @default(uuid())
+  userId               String        @map("user_id")
+  projectId            String        @map("project_id")
+  projectTitle         String        @map("project_title")
+  eventKey             String        @unique @map("event_key")
+  previousRating       Int           @map("previous_rating")
+  currentRating        Int           @map("current_rating")
+  ratingDelta          Int           @map("rating_delta")
+  projectWeight        ProjectWeight @map("project_weight")
+  deadlinePerformance  Int           @map("deadline_performance")
+  updateConsistency    Int           @map("update_consistency")
+  calculationBreakdown Json          @map("calculation_breakdown")
+  reason               String
+  createdAt            DateTime      @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([projectId])
+  @@map("build_rating_transactions")
+}
+
+model ProjectMember {
+  id        String       @id @default(uuid())
+  projectId String       @map("project_id")
+  userId    String       @map("user_id")
+  role      UserRole
+  status    MemberStatus @default(JOINED)
+  joinedAt  DateTime     @default(now()) @map("joined_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId, status])
+  @@map("project_members")
+}
+
+model ProjectInvitation {
+  id        String           @id @default(uuid())
+  projectId String           @map("project_id")
+  email     String
+  name      String
+  tokenHash String           @unique @map("token_hash")
+  status    InvitationStatus @default(PENDING)
+  expiresAt DateTime         @map("expires_at")
+  createdBy String           @map("created_by")
+  createdAt DateTime         @default(now()) @map("created_at")
+  revokedAt DateTime?        @map("revoked_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creator User    @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+
+  @@index([projectId, email])
+  @@index([status, expiresAt])
+  @@map("project_invitations")
+}
+
+model MediaAsset {
+  id           String     @id @default(uuid())
+  projectId    String?    @map("project_id")
+  uploaderId   String     @map("uploader_id")
+  scope        MediaScope
+  storageKey   String     @unique @map("storage_key")
+  originalName String     @map("original_name")
+  mimeType     String     @map("mime_type")
+  sizeBytes    Int        @map("size_bytes")
+  mediaType    String     @map("media_type")
+  isPublic     Boolean    @default(false) @map("is_public")
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  project      Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploader     User          @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  dailyUpdates DailyUpdate[]
+
+  @@index([projectId])
+  @@index([uploaderId])
+  @@map("media_assets")
+}
+
+model Notification {
+  id                String           @id @default(uuid())
+  recipientId       String           @map("recipient_id")
+  type              NotificationType
+  title             String
+  message           String
+  relatedEntityType String?          @map("related_entity_type")
+  relatedEntityId   String?          @map("related_entity_id")
+  isRead            Boolean          @default(false) @map("is_read")
+  readAt            DateTime?        @map("read_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
+
+  recipient User @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, isRead, createdAt])
+  @@map("notifications")
+}

@@ -1,12 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { api, isHttpApiMode } from '../api';
 import { useAppStore } from '../store/useAppStore';
 import { getLlmSettings, saveLlmSettings } from '../engine/llmAdapter';
-import {
-  computeBuilderProfileCompletion,
-  getBuilderProfile,
-  respondToProjectRequest,
-} from '../api/marketplace';
+import { computeBuilderProfileCompletion } from '../api/marketplace';
 import type { BuilderProfileRecord, MilestoneRecord, ProjectBundle } from '../api/types';
 import PullTabIndex from '../components/PullTabIndex';
 import AccountMenu from '../components/AccountMenu';
@@ -34,6 +31,7 @@ export default function DashboardPage() {
     deleteProject,
     toggleProjectPause,
     updateMilestoneStatus,
+    respondToProjectRequest,
   } = useAppStore();
   const navigate = useNavigate();
 
@@ -48,7 +46,7 @@ export default function DashboardPage() {
   useEffect(() => {
     fetchDashboardData();
     if (session) {
-      getBuilderProfile(session.userId).then(setBuilderProfile);
+      api.getBuilderProfile(session.userId).then(setBuilderProfile).catch(() => undefined);
     }
   }, [fetchDashboardData, session]);
 
@@ -193,32 +191,34 @@ export default function DashboardPage() {
             {llm.apiKey ? 'AI Key: Set' : 'Optional AI Key'}
           </button>
 
-          {!confirmReset ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="font-mono text-[11px] uppercase tracking-[0.14em] border border-cobalt-400 px-3 py-1.5 text-sand-200 hover:border-terracotta-300 hover:text-terracotta-300 cursor-pointer"
-            >
-              Reset Demo Data
-            </button>
-          ) : (
-            <div className="flex items-center gap-2 bg-cobalt-950 px-3 py-1 border border-terracotta-300">
-              <span className="font-mono text-[10px] uppercase text-terracotta-300">Clear IndexedDB?</span>
+          {!isHttpApiMode && (
+            !confirmReset ? (
               <button
                 type="button"
-                onClick={handleReset}
-                className="font-mono text-[10px] uppercase bg-terracotta-600 text-sand-50 px-2 py-0.5 cursor-pointer"
+                onClick={() => setConfirmReset(true)}
+                className="font-mono text-[11px] uppercase tracking-[0.14em] border border-cobalt-400 px-3 py-1.5 text-sand-200 hover:border-terracotta-300 hover:text-terracotta-300 cursor-pointer"
               >
-                Yes, Clear
+                Reset Demo Data
               </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="font-mono text-[10px] uppercase text-sand-200 underline cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
+            ) : (
+              <div className="flex items-center gap-2 bg-cobalt-950 px-3 py-1 border border-terracotta-300">
+                <span className="font-mono text-[10px] uppercase text-terracotta-300">Clear IndexedDB?</span>
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="font-mono text-[10px] uppercase bg-terracotta-600 text-sand-50 px-2 py-0.5 cursor-pointer"
+                >
+                  Yes, Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="font-mono text-[10px] uppercase text-sand-200 underline cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )
           )}
 
           <AccountMenu />
@@ -412,15 +412,12 @@ export default function DashboardPage() {
               requests={projectRequests}
               onAccept={async (id) => {
                 await respondToProjectRequest(id, 'accept');
-                await fetchDashboardData();
               }}
               onReject={async (id) => {
                 await respondToProjectRequest(id, 'reject');
-                await fetchDashboardData();
               }}
               onClarify={async (id, note) => {
                 await respondToProjectRequest(id, 'clarify', note);
-                await fetchDashboardData();
               }}
             />
           )}

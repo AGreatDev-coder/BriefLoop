@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { isHttpApiMode } from '../api';
 import {
   authApi,
   DEMO_BUILDER_EMAIL,
@@ -91,7 +92,9 @@ export default function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await authApi.ensureDemoSeed();
+      if (!isHttpApiMode) {
+        await authApi.ensureDemoSeed();
+      }
       const session = await authApi.signIn({ email, password, role, keepLoggedIn });
       refreshSession();
       redirectAfterLogin(session.role);
@@ -269,10 +272,17 @@ export default function LoginPage() {
               </Link>
             </div>
           ) : (
-            <div className="text-[14px] text-cobalt-800 space-y-1 pt-1">
-              <p>Your builder sent you an invite link. Open it to set your password.</p>
-              <p className="text-terracotta-700">
-                Lost your link? Ask your builder to send a new one.
+            <div className="text-[14px] text-cobalt-800 space-y-1.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  New client?{' '}
+                  <Link to="/signup?as=client" className="font-semibold text-cobalt-600 underline">
+                    Create a client account
+                  </Link>
+                </span>
+              </div>
+              <p className="text-cobalt-800/80">
+                Have a project invite link? Open it to set your password and join directly.
               </p>
             </div>
           )}

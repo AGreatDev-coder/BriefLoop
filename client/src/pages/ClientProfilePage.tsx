@@ -1,11 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { api } from '../api';
 import {
-  getClientProfile,
-  listClientRequests,
   STANDARD_CATEGORIES,
   STANDARD_SKILLS,
-  upsertClientProfile,
 } from '../api/marketplace';
 import type { ClientProfileRecord, ClientType, ExperienceLevel } from '../api/types';
 import { useAppStore } from '../store/useAppStore';
@@ -27,8 +25,8 @@ export default function ClientProfilePage() {
   useEffect(() => {
     if (!session) return;
     fetchProjects();
-    getClientProfile(session.userId).then(setProfile);
-    listClientRequests(session.userId).then((r) => setRequestCount(r.length));
+    api.getMyClientProfile().then(setProfile);
+    api.listClientRequests(session.userId).then((r) => setRequestCount(r.length));
   }, [session, fetchProjects]);
 
   if (!profile || !session) {
@@ -48,7 +46,7 @@ export default function ClientProfilePage() {
     setError(null);
     setSavedMsg(null);
     try {
-      const updated = await upsertClientProfile(session.userId, profile);
+      const updated = await api.upsertClientProfile(session.userId, profile);
       setProfile(updated);
       setSavedMsg('Client profile saved.');
     } catch (err) {

@@ -127,6 +127,7 @@ export interface ActivityLogRecord {
 export interface ProjectRecord {
   id: string;
   title: string;
+  description?: string;
   client_name: string;
   project_type: ProjectType;
   status: 'draft' | 'active' | 'closed';
@@ -142,9 +143,14 @@ export interface ProjectRecord {
   reminder_time: string;
   preview_url: string | null;
   builder_id?: string;
+  client_id?: string;
+  budget?: string;
+  progress?: number;
   paused?: boolean;
   cancelled?: boolean;
   completed_at?: string;
+  paused_at?: string;
+  cancelled_at?: string;
   project_weight?: ProjectWeight;
   approved_extension_days?: number;
   working_days?: number[]; // 0=Sun..6=Sat, default [1,2,3,4,5]
@@ -210,7 +216,8 @@ export interface ProjectRequestRecord {
   builder_response_note?: string;
   project_id?: string;
   received_at: string;
-  status: 'pending' | 'accepted' | 'rejected' | 'clarification_requested';
+  updated_at?: string;
+  status: 'pending' | 'accepted' | 'rejected' | 'clarification_requested' | 'cancelled';
 }
 
 export type BuildScoreLevel =
@@ -380,9 +387,33 @@ export interface InviteRecord {
 export interface AuthSession {
   userId: string;
   role: UserRole;
+  roles?: UserRole[];
   name: string;
   email: string;
   expiresAt: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  recipient_id: string;
+  type: string;
+  title: string;
+  message: string;
+  related_entity_type?: string;
+  related_entity_id?: string;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface BuilderDiscoveryResult {
+  results: BuilderProfileRecord[];
+  recommended: BuilderProfileRecord[];
+  recentlyJoined: BuilderProfileRecord[];
+  emergingBuilders: BuilderProfileRecord[];
+  exploreAll: BuilderProfileRecord[];
+  availableSkills: string[];
+  allMatchingCount?: number;
 }
 
 export interface ProjectBundle {
@@ -496,4 +527,71 @@ export interface BriefLoopApi {
   ): Promise<ProjectBundle>;
   loadSampleProject(): Promise<ProjectBundle>;
   resetDemoData(): Promise<void>;
+
+  // Builder & Client Profile APIs
+  getBuilderProfile(builderId: string): Promise<BuilderProfileRecord>;
+  getMyBuilderProfile(): Promise<BuilderProfileRecord>;
+  upsertBuilderProfile(
+    userId: string,
+    patch: Partial<BuilderProfileRecord>
+  ): Promise<BuilderProfileRecord>;
+  getClientProfile(clientId: string): Promise<ClientProfileRecord>;
+  getMyClientProfile(): Promise<ClientProfileRecord>;
+  upsertClientProfile(
+    userId: string,
+    patch: Partial<ClientProfileRecord>
+  ): Promise<ClientProfileRecord>;
+
+  // Fair Builder Discovery & Saved Builders
+  discoverBuilders(
+    filters: BuilderDiscoveryFilters,
+    clientProfile?: ClientProfileRecord | null
+  ): Promise<BuilderDiscoveryResult>;
+  listSavedBuilders(
+    clientId?: string
+  ): Promise<Array<{ saved: SavedBuilderRecord; builder: BuilderProfileRecord }>>;
+  saveBuilder(
+    clientId: string,
+    builderId: string,
+    folder?: string,
+    note?: string
+  ): Promise<SavedBuilderRecord>;
+  removeSavedBuilder(clientId: string, builderId: string): Promise<void>;
+  updateSavedBuilderMeta(
+    idOrBuilderId: string,
+    patch: Partial<Pick<SavedBuilderRecord, 'folder' | 'note'>>
+  ): Promise<void>;
+  compareBuilders(builderIds: string[]): Promise<BuilderProfileRecord[]>;
+
+  // Project Requests
+  sendProjectRequest(input: {
+    builder_id: string;
+    client_id: string;
+    client_name: string;
+    title: string;
+    description: string;
+    category: string;
+    budget: string;
+    expected_deadline: string;
+    project_weight: ProjectWeight;
+    features: string[];
+    deliverables?: string[];
+    attachments?: string[];
+    additional_notes?: string;
+  }): Promise<ProjectRequestRecord>;
+  listClientRequests(clientId?: string): Promise<ProjectRequestRecord[]>;
+  respondToProjectRequest(
+    requestId: string,
+    action: 'accept' | 'reject' | 'clarify',
+    note?: string
+  ): Promise<{ request: ProjectRequestRecord; bundle?: ProjectBundle }>;
+  cancelProjectRequest(requestId: string): Promise<ProjectRequestRecord>;
+
+  // Notifications & Analytics
+  listNotifications(): Promise<{ notifications: NotificationRecord[]; unreadCount: number }>;
+  markNotificationRead(id: string): Promise<void>;
+  markAllNotificationsRead(): Promise<void>;
+  getRatingAnalytics(): Promise<BuildScoreSummary & { formula?: string }>;
+  getBuilderDashboard(): Promise<Record<string, unknown>>;
+  getClientDashboard(): Promise<Record<string, unknown>>;
 }

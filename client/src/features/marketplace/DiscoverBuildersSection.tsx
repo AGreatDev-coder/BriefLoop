@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  discoverBuilders,
-  STANDARD_CATEGORIES,
-} from '../../api/marketplace';
+import { api } from '../../api';
+import { STANDARD_CATEGORIES } from '../../api/marketplace';
 import type {
   BuilderDiscoveryFilters,
   BuilderProfileRecord,
@@ -60,7 +58,7 @@ export const DiscoverBuildersSection: React.FC<Props> = ({
   });
 
   useEffect(() => {
-    discoverBuilders(filters, clientProfile).then(setData);
+    api.discoverBuilders(filters, clientProfile).then(setData);
   }, [filters, clientProfile]);
 
   const hasActiveFilters =

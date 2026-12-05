@@ -7,6 +7,14 @@ import {
 } from './crypto';
 import { db } from './db';
 import {
+  cacheHttpSession,
+  clearHttpAuthTokens,
+  HttpApiError,
+  httpRequest,
+  readCachedHttpSession,
+  setHttpAuthTokens,
+} from './httpClient';
+import {
   AuthSession,
   InviteRecord,
   ProjectMemberRecord,
@@ -50,6 +58,16 @@ export interface AuthApi {
     email: string;
     password: string;
     keepLoggedIn?: boolean;
+    role?: UserRole;
+    roles?: UserRole[];
+  }): Promise<AuthSession>;
+  signUp(input: {
+    name: string;
+    email: string;
+    password: string;
+    role?: UserRole;
+    roles?: UserRole[];
+    keepLoggedIn?: boolean;
   }): Promise<AuthSession>;
   signIn(input: {
     email: string;
@@ -59,6 +77,7 @@ export interface AuthApi {
   }): Promise<AuthSession>;
   signOut(): void;
   getSession(): AuthSession | null;
+  restoreSession(): Promise<AuthSession | null>;
   createInvite(input: {
     projectId: string;
     clientName: string;
@@ -217,6 +236,10 @@ export const localAuthAdapter: AuthApi = {
     return deviceSession;
   },
 
+  async restoreSession(): Promise<AuthSession | null> {
+    return this.getSession();
+  },
+
   signOut(): void {
     const current = this.getSession();
     const sStore = getStorage('session');
@@ -231,7 +254,11 @@ export const localAuthAdapter: AuthApi = {
     }
   },
 
-  async signUpBuilder({ name, email, password, keepLoggedIn = false }): Promise<AuthSession> {
+  async signUp(input) {
+    return this.signUpBuilder(input);
+  },
+
+  async signUpBuilder({ name, email, password, keepLoggedIn = false, role = 'builder', roles }): Promise<AuthSession> {
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = name.trim();
     if (cleanName.length < 2) throw new Error('Enter your name (at least 2 characters).');
@@ -245,20 +272,23 @@ export const localAuthAdapter: AuthApi = {
 
     const salt = generateSaltHex(16);
     const password_hash = await hashPassword(password, salt);
+    const assignedRoles = roles?.length ? Array.from(new Set([role, ...roles])) : [role];
     const user: UserRecord = {
       id: uuid(),
       name: cleanName,
       email: cleanEmail,
       password_hash,
       salt,
-      role: 'builder',
+      role,
+      roles: assignedRoles,
       created_at: new Date().toISOString(),
     };
     await db.users.put(user);
 
     const session: AuthSession = {
       userId: user.id,
-      role: 'builder',
+      role,
+      roles: assignedRoles,
       name: user.name,
       email: user.email,
       expiresAt: addDays(new Date(), keepLoggedIn ? 30 : 7).toISOString(),
@@ -630,26 +660,179 @@ export const localAuthAdapter: AuthApi = {
   },
 };
 
-function notImplementedAuth(fn: string): never {
-  throw new Error(
-    `httpAuthAdapter.${fn} is not wired to Supabase Auth yet. Set VITE_API_MODE=local (default) or implement in src/api/auth.ts.`
-  );
+function mapHttpAuthError(err: unknown): never {
+  if (err instanceof HttpApiError) {
+    if (err.status === 403) throw new ForbiddenError(err.message);
+    if (err.status === 404) throw new NotFoundError(err.message);
+    if (err.status === 429) throw new RateLimitError(err.retryAfterSeconds ?? 30);
+    throw new Error(err.message);
+  }
+  throw err instanceof Error ? err : new Error('Authentication request failed.');
+}
+
+interface HttpAuthResponse {
+  session: AuthSession;
+  accessToken?: string;
+  csrfToken?: string;
 }
 
 export const httpAuthAdapter: AuthApi = {
-  signUpBuilder: () => notImplementedAuth('signUpBuilder'),
-  signIn: () => notImplementedAuth('signIn'),
-  signOut: () => notImplementedAuth('signOut'),
-  getSession: () => null,
-  createInvite: () => notImplementedAuth('createInvite'),
-  getInvite: () => notImplementedAuth('getInvite'),
-  acceptInvite: () => notImplementedAuth('acceptInvite'),
-  listInvites: () => notImplementedAuth('listInvites'),
-  removeClientAccess: () => notImplementedAuth('removeClientAccess'),
-  resetPasswordDemo: () => notImplementedAuth('resetPasswordDemo'),
+  async signUpBuilder(input) {
+    return this.signUp(input);
+  },
+
+  async signUp({ name, email, password, role = 'builder', roles, keepLoggedIn = true }) {
+    try {
+      const res = await httpRequest<HttpAuthResponse>('/auth/register', {
+        method: 'POST',
+        body: { name, email, password, role, roles, keepLoggedIn },
+      });
+      setHttpAuthTokens(res.accessToken ?? null, res.csrfToken ?? null);
+      cacheHttpSession(res.session);
+      return res.session;
+    } catch (err) {
+      return mapHttpAuthError(err);
+    }
+  },
+
+  async signIn({ email, password, role, keepLoggedIn = false }) {
+    try {
+      const res = await httpRequest<HttpAuthResponse>('/auth/login', {
+        method: 'POST',
+        body: { email, password, role, keepLoggedIn },
+      });
+      setHttpAuthTokens(res.accessToken ?? null, res.csrfToken ?? null);
+      cacheHttpSession(res.session);
+      return res.session;
+    } catch (err) {
+      return mapHttpAuthError(err);
+    }
+  },
+
+  signOut() {
+    clearHttpAuthTokens();
+    void httpRequest('/auth/logout', { method: 'POST' }).catch(() => undefined);
+  },
+
+  getSession() {
+    return readCachedHttpSession<AuthSession>();
+  },
+
+  async restoreSession(): Promise<AuthSession | null> {
+    try {
+      const res = await httpRequest<{ session: AuthSession }>('/auth/me');
+      cacheHttpSession(res.session);
+      return res.session;
+    } catch {
+      try {
+        const refreshed = await httpRequest<HttpAuthResponse>('/auth/refresh', {
+          method: 'POST',
+          skipAuthRefresh: true,
+        });
+        setHttpAuthTokens(refreshed.accessToken ?? null, refreshed.csrfToken ?? null);
+        cacheHttpSession(refreshed.session);
+        return refreshed.session;
+      } catch {
+        clearHttpAuthTokens();
+        return null;
+      }
+    }
+  },
+
+  async createInvite({ projectId, clientName, clientEmail }) {
+    try {
+      return await httpRequest<{ invite: InviteRecord; token: string }>(
+        `/projects/${encodeURIComponent(projectId)}/invitations`,
+        { method: 'POST', body: { clientName, clientEmail } }
+      );
+    } catch (err) {
+      return mapHttpAuthError(err);
+    }
+  },
+
+  async getInvite(token) {
+    try {
+      return await httpRequest<InviteDetails>(`/invitations/${encodeURIComponent(token.trim())}`);
+    } catch {
+      return null;
+    }
+  },
+
+  async acceptInvite({ token, name, password, keepLoggedIn = true }) {
+    try {
+      const res = await httpRequest<HttpAuthResponse & { projectId: string }>(
+        `/invitations/${encodeURIComponent(token.trim())}/accept`,
+        { method: 'POST', body: { name, password, keepLoggedIn } }
+      );
+      setHttpAuthTokens(res.accessToken ?? null, res.csrfToken ?? null);
+      cacheHttpSession(res.session);
+      return { session: res.session, projectId: res.projectId };
+    } catch (err) {
+      return mapHttpAuthError(err);
+    }
+  },
+
+  async listInvites(projectId) {
+    try {
+      return await httpRequest<
+        Array<{
+          id: string;
+          name: string;
+          email: string;
+          status: 'invited' | 'joined' | 'expired' | 'removed';
+          userId?: string;
+        }>
+      >(`/projects/${encodeURIComponent(projectId)}/invitations`);
+    } catch (err) {
+      return mapHttpAuthError(err);
+    }
+  },
+
+  async removeClientAccess(projectId, emailOrUserId) {
+    try {
+      await httpRequest(
+        `/projects/${encodeURIComponent(projectId)}/invitations/${encodeURIComponent(emailOrUserId)}/revoke`,
+        { method: 'POST' }
+      );
+    } catch (err) {
+      return mapHttpAuthError(err);
+    }
+  },
+
+  async resetPasswordDemo() {
+    return { canSetPassword: false };
+  },
+
   ensureDemoSeed: async () => {},
-  loginAsDemo: () => notImplementedAuth('loginAsDemo'),
-  switchActiveRole: () => notImplementedAuth('switchActiveRole'),
+
+  async loginAsDemo(role, projectId) {
+    try {
+      const res = await httpRequest<HttpAuthResponse>('/auth/demo-login', {
+        method: 'POST',
+        body: { role, projectId },
+      });
+      setHttpAuthTokens(res.accessToken ?? null, res.csrfToken ?? null);
+      cacheHttpSession(res.session);
+      return res.session;
+    } catch (err) {
+      return mapHttpAuthError(err);
+    }
+  },
+
+  async switchActiveRole(role) {
+    try {
+      const res = await httpRequest<HttpAuthResponse>('/auth/switch-role', {
+        method: 'POST',
+        body: { role },
+      });
+      setHttpAuthTokens(res.accessToken ?? null, res.csrfToken ?? null);
+      cacheHttpSession(res.session);
+      return res.session;
+    } catch (err) {
+      return mapHttpAuthError(err);
+    }
+  },
+
   checkRateLimit: () => 0,
 };
 

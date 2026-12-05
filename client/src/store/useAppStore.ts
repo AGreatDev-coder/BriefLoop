@@ -2,7 +2,9 @@ import { create } from 'zustand';
 import {
   api,
   BuildScoreSummary,
+  isHttpApiMode,
   MilestoneRecord,
+  NotificationRecord,
   ProjectBundle,
   ProjectRecord,
   ProjectRequestRecord,
@@ -15,10 +17,13 @@ export type ViewRole = 'builder' | 'client';
 
 interface AppState {
   session: AuthSession | null;
+  sessionReady: boolean;
   projects: ProjectRecord[];
   projectBundles: ProjectBundle[];
   buildScore: BuildScoreSummary | null;
   projectRequests: ProjectRequestRecord[];
+  notifications: NotificationRecord[];
+  unreadNotifications: number;
   activeBundle: ProjectBundle | null;
   loading: boolean;
   error: string | null;
@@ -27,6 +32,7 @@ interface AppState {
   unreadChatCount: number;
 
   refreshSession: () => void;
+  restoreSession: () => Promise<void>;
   signOut: () => void;
   switchRole: (role: ViewRole) => Promise<void>;
   setViewRole: (role: ViewRole) => void;
@@ -34,10 +40,18 @@ interface AppState {
   clearError: () => void;
   clearUnreadChat: () => void;
 
+  fetchNotifications: () => Promise<void>;
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
   fetchProjects: () => Promise<void>;
   fetchDashboardData: () => Promise<void>;
   acceptProjectRequest: (requestId: string) => Promise<ProjectBundle>;
   rejectProjectRequest: (requestId: string) => Promise<void>;
+  respondToProjectRequest: (
+    requestId: string,
+    action: 'accept' | 'reject' | 'clarify',
+    note?: string
+  ) => Promise<void>;
   toggleProjectPause: (projectId: string) => Promise<void>;
   loadProject: (id: string, silent?: boolean) => Promise<void>;
   loadProjectByToken: (token: string, silent?: boolean) => Promise<void>;
@@ -126,10 +140,13 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set, get) => ({
   session: authApi.getSession(),
+  sessionReady: !isHttpApiMode,
   projects: [],
   projectBundles: [],
   buildScore: null,
   projectRequests: [],
+  notifications: [],
+  unreadNotifications: 0,
   activeBundle: null,
   loading: false,
   error: null,
@@ -137,10 +154,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   viewRole: 'builder',
   unreadChatCount: 0,
 
-  refreshSession: () => set({ session: authApi.getSession() }),
+  refreshSession: () => set({ session: authApi.getSession(), sessionReady: true }),
+  restoreSession: async () => {
+    const session = await authApi.restoreSession();
+    set({
+      session,
+      sessionReady: true,
+      viewRole: session?.role ?? 'builder',
+    });
+  },
   signOut: () => {
     authApi.signOut();
-    set({ session: null, projects: [], activeBundle: null });
+    set({ session: null, projects: [], projectBundles: [], activeBundle: null, notifications: [], unreadNotifications: 0 });
   },
   switchRole: async (role) => {
     const nextSession = await authApi.switchActiveRole(role);
@@ -157,6 +182,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearNotice: () => set({ notice: null }),
   clearError: () => set({ error: null }),
   clearUnreadChat: () => set({ unreadChatCount: 0 }),
+
+  async fetchNotifications() {
+    try {
+      const res = await api.listNotifications();
+      set({ notifications: res.notifications, unreadNotifications: res.unreadCount });
+    } catch {
+      // ignore if unauthenticated
+    }
+  },
+
+  async markNotificationRead(id) {
+    await api.markNotificationRead(id);
+    await get().fetchNotifications();
+  },
+
+  async markAllNotificationsRead() {
+    await api.markAllNotificationsRead();
+    await get().fetchNotifications();
+  },
 
   async fetchProjects() {
     set({ loading: true, error: null });
@@ -199,6 +243,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     await api.rejectProjectRequest(requestId);
     await get().fetchDashboardData();
     set({ notice: 'Project request declined.' });
+  },
+
+  async respondToProjectRequest(requestId, action, note) {
+    await api.respondToProjectRequest(requestId, action, note);
+    await get().fetchDashboardData();
+    set({
+      notice:
+        action === 'accept'
+          ? 'Project request accepted into Ongoing Projects.'
+          : action === 'reject'
+            ? 'Project request declined.'
+            : 'Clarification request sent to client.',
+    });
   },
 
   async toggleProjectPause(projectId) {

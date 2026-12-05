@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { addDays, format } from 'date-fns';
+import { api } from '../../api';
 import {
-  sendProjectRequestToBuilder,
   STANDARD_CATEGORIES,
   STANDARD_SKILLS,
 } from '../../api/marketplace';
@@ -65,7 +65,7 @@ export const SendRequestModal: React.FC<SendRequestModalProps> = ({
     setSubmitting(true);
     setError(null);
     try {
-      await sendProjectRequestToBuilder({
+      await api.sendProjectRequest({
         builder_id: builder.user_id,
         client_id: session.userId,
         client_name: session.name,

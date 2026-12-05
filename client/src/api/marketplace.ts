@@ -1,8 +1,13 @@
 import { subDays } from 'date-fns';
 import { db } from './db';
 import { authApi } from './auth';
+import { httpAdapter } from './httpAdapter';
 import { localAdapter } from './localAdapter';
 import { buildScoreSummaryForUser } from './buildScore';
+
+const isHttpMode =
+  ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_MODE || 'local') ===
+  'http';
 import type {
   BuilderDiscoveryFilters,
   BuilderProfileRecord,
@@ -425,6 +430,13 @@ export async function ensureMarketplaceSeed(): Promise<void> {
 }
 
 export async function getBuilderProfile(userId: string): Promise<BuilderProfileRecord> {
+  if (isHttpMode) {
+    const session = authApi.getSession();
+    if (session?.userId === userId && session.role === 'builder') {
+      return httpAdapter.getMyBuilderProfile();
+    }
+    return httpAdapter.getBuilderProfile(userId);
+  }
   await ensureMarketplaceSeed();
   const existing = await db.builder_profiles.get(userId);
   const user = await db.users.get(userId);
@@ -489,6 +501,7 @@ export async function upsertBuilderProfile(
   userId: string,
   patch: Partial<BuilderProfileRecord>
 ): Promise<BuilderProfileRecord> {
+  if (isHttpMode) return httpAdapter.upsertBuilderProfile(userId, patch);
   const current = await getBuilderProfile(userId);
   if (patch.full_name !== undefined && !patch.full_name.trim()) {
     throw new Error('Full name is required.');
@@ -536,6 +549,13 @@ export function computeBuilderProfileCompletion(profile: BuilderProfileRecord): 
 }
 
 export async function getClientProfile(userId: string): Promise<ClientProfileRecord> {
+  if (isHttpMode) {
+    const session = authApi.getSession();
+    if (session?.userId === userId && session.role === 'client') {
+      return httpAdapter.getMyClientProfile();
+    }
+    return httpAdapter.getClientProfile(userId);
+  }
   const existing = await db.client_profiles.get(userId);
   if (existing) return existing;
   const user = await db.users.get(userId);
@@ -546,6 +566,7 @@ export async function upsertClientProfile(
   userId: string,
   patch: Partial<ClientProfileRecord>
 ): Promise<ClientProfileRecord> {
+  if (isHttpMode) return httpAdapter.upsertClientProfile(userId, patch);
   const current = await getClientProfile(userId);
   if (patch.full_name !== undefined && !patch.full_name.trim()) {
     throw new Error('Full name is required.');
@@ -636,6 +657,7 @@ export async function discoverBuilders(
   exploreAll: BuilderProfileRecord[];
   availableSkills: string[];
 }> {
+  if (isHttpMode) return httpAdapter.discoverBuilders(filters, clientProfile);
   await ensureMarketplaceSeed();
   const allPublished = (await db.builder_profiles.toArray()).filter((b) => b.published);
 
@@ -784,6 +806,7 @@ export async function discoverBuilders(
 export async function listSavedBuilders(clientId: string): Promise<
   Array<{ saved: SavedBuilderRecord; builder: BuilderProfileRecord }>
 > {
+  if (isHttpMode) return httpAdapter.listSavedBuilders(clientId);
   await ensureMarketplaceSeed();
   const rows = await db.saved_builders.where('client_id').equals(clientId).toArray();
   const out: Array<{ saved: SavedBuilderRecord; builder: BuilderProfileRecord }> = [];
@@ -800,6 +823,7 @@ export async function saveBuilder(
   folder = 'Shortlist',
   note = ''
 ): Promise<SavedBuilderRecord> {
+  if (isHttpMode) return httpAdapter.saveBuilder(clientId, builderId, folder, note);
   const existing = await db.saved_builders
     .where('[client_id+builder_id]')
     .equals([clientId, builderId])
@@ -819,6 +843,7 @@ export async function saveBuilder(
 }
 
 export async function removeSavedBuilder(clientId: string, builderId: string): Promise<void> {
+  if (isHttpMode) return httpAdapter.removeSavedBuilder(clientId, builderId);
   const existing = await db.saved_builders
     .where('[client_id+builder_id]')
     .equals([clientId, builderId])
@@ -832,6 +857,7 @@ export async function updateSavedBuilderMeta(
   id: string,
   patch: Partial<Pick<SavedBuilderRecord, 'folder' | 'note'>>
 ): Promise<void> {
+  if (isHttpMode) return httpAdapter.updateSavedBuilderMeta(id, patch);
   await db.saved_builders.update(id, patch);
 }
 
@@ -854,6 +880,7 @@ export async function sendProjectRequestToBuilder(input: {
   attachments?: string[];
   additional_notes?: string;
 }): Promise<ProjectRequestRecord> {
+  if (isHttpMode) return httpAdapter.sendProjectRequest(input);
   if (!input.title.trim()) throw new Error('Project title is required.');
   if (!input.description.trim()) throw new Error('Project description is required.');
   if (!input.budget.trim()) throw new Error('Budget is required.');
@@ -897,6 +924,7 @@ export async function sendProjectRequestToBuilder(input: {
 }
 
 export async function listClientRequests(clientId: string): Promise<ProjectRequestRecord[]> {
+  if (isHttpMode) return httpAdapter.listClientRequests(clientId);
   const rows = await db.project_requests.where('client_id').equals(clientId).toArray();
   return rows.sort((a, b) => b.received_at.localeCompare(a.received_at));
 }
@@ -906,6 +934,7 @@ export async function respondToProjectRequest(
   action: 'accept' | 'reject' | 'clarify',
   note?: string
 ): Promise<{ request: ProjectRequestRecord; bundle?: ProjectBundle }> {
+  if (isHttpMode) return httpAdapter.respondToProjectRequest(requestId, action, note);
   const req = await db.project_requests.get(requestId);
   if (!req) throw new Error('Project request not found.');
 

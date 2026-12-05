@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { updateSavedBuilderMeta } from '../../api/marketplace';
+import { api } from '../../api';
 import type { BuilderProfileRecord, SavedBuilderRecord } from '../../api/types';
 import { StampButton } from '../../components/PaperPrimitives';
 
@@ -190,7 +190,7 @@ export const SavedBuildersSection: React.FC<Props> = ({
                 <select
                   value={saved.folder}
                   onChange={async (e) => {
-                    await updateSavedBuilderMeta(saved.id, { folder: e.target.value });
+                    await api.updateSavedBuilderMeta(saved.id, { folder: e.target.value });
                     await onRefresh();
                   }}
                   className="px-2 py-1 bg-sand-100 border border-cobalt-800/25 text-cobalt-950"
