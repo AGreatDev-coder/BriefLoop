@@ -33,7 +33,12 @@ interface AppState {
   resetDemoData: () => Promise<void>;
 
   rotateClientToken: (projectId: string) => Promise<string>;
-  sendMessage: (projectId: string, sender: 'builder' | 'client', text: string) => Promise<void>;
+  sendMessage: (
+    projectId: string,
+    sender: 'builder' | 'client',
+    text: string,
+    questionKey?: string
+  ) => Promise<void>;
   retractAutoMessage: (projectId: string, messageId: string) => Promise<void>;
   editAutoMessage: (projectId: string, messageId: string, text: string) => Promise<void>;
   acceptBriefUpdate: (projectId: string, proposalId: string) => Promise<void>;
@@ -74,12 +79,15 @@ interface AppState {
   submitFeedback: (
     projectId: string,
     input: {
-      target_type: 'update' | 'milestone';
+      target_type: 'update' | 'milestone' | 'preview' | 'brief';
       target_id: string;
       target_label: string;
+      preview_version_id?: string;
       text: string;
     }
   ) => Promise<void>;
+  setPreviewUrl: (projectId: string, url: string | null) => Promise<void>;
+  markPreviewVersion: (projectId: string, note: string) => Promise<void>;
   decideChangeRequest: (
     projectId: string,
     feedbackId: string,
@@ -223,8 +231,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     return token;
   },
 
-  async sendMessage(projectId, sender, text) {
-    const bundle = await api.sendMessage(projectId, sender, text);
+  async sendMessage(projectId, sender, text, questionKey) {
+    const bundle = await api.sendMessage(projectId, sender, text, questionKey);
     set({ activeBundle: bundle });
   },
 
@@ -320,7 +328,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async submitFeedback(projectId, input) {
     const bundle = await api.submitFeedback(projectId, input);
-    set({ activeBundle: bundle, notice: 'Feedback classified & logged.' });
+    set({ activeBundle: bundle, notice: 'Feedback sent.' });
+  },
+
+  async setPreviewUrl(projectId, url) {
+    const bundle = await api.setPreviewUrl(projectId, url);
+    set({ activeBundle: bundle, notice: url ? 'Preview link saved.' : 'Preview link cleared.' });
+  },
+
+  async markPreviewVersion(projectId, note) {
+    const bundle = await api.markPreviewVersion(projectId, note);
+    set({ activeBundle: bundle, notice: 'New preview version marked.' });
   },
 
   async decideChangeRequest(projectId, feedbackId, decision, priceAmount) {

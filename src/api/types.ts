@@ -62,6 +62,16 @@ export interface MilestoneRecord {
   status: 'todo' | 'in_progress' | 'done' | 'approved';
   order: number;
   notes: string[];
+  approved_at?: string;
+}
+
+export interface PreviewVersionRecord {
+  id: string;
+  project_id: string;
+  version: number;
+  url: string;
+  note: string;
+  created_at: string;
 }
 
 export interface ReactionRecord {
@@ -88,9 +98,10 @@ export interface DailyUpdateRecord {
 export interface FeedbackRecord {
   id: string;
   project_id: string;
-  target_type: 'update' | 'milestone';
+  target_type: 'update' | 'milestone' | 'preview' | 'brief';
   target_id: string;
   target_label: string;
+  preview_version_id?: string;
   text: string;
   classification: 'tweak' | 'change_request' | 'needs_decision';
   confidence: number;
@@ -125,6 +136,7 @@ export interface ProjectRecord {
   off_days: string[];
   deadline_iso: string;
   reminder_time: string;
+  preview_url: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -138,6 +150,7 @@ export interface ProjectBundle {
   brief_versions: BriefVersionSnapshot[];
   milestones: MilestoneRecord[];
   daily_updates: DailyUpdateRecord[];
+  preview_versions?: PreviewVersionRecord[];
   feedback: FeedbackRecord[];
   activity_log: ActivityLogRecord[];
 }
@@ -166,7 +179,8 @@ export interface BriefLoopApi {
   sendMessage(
     projectId: string,
     sender: 'builder' | 'client',
-    text: string
+    text: string,
+    questionKey?: string
   ): Promise<ProjectBundle>;
   retractAutoMessage(projectId: string, messageId: string): Promise<ProjectBundle>;
   editAutoMessage(projectId: string, messageId: string, text: string): Promise<ProjectBundle>;
@@ -206,12 +220,16 @@ export interface BriefLoopApi {
   submitFeedback(
     projectId: string,
     input: {
-      target_type: 'update' | 'milestone';
+      target_type: 'update' | 'milestone' | 'preview' | 'brief';
       target_id: string;
       target_label: string;
+      preview_version_id?: string;
       text: string;
     }
   ): Promise<ProjectBundle>;
+  setPreviewUrl(projectId: string, url: string | null): Promise<ProjectBundle>;
+  markPreviewVersion(projectId: string, note: string): Promise<ProjectBundle>;
+  listPreviewVersions(projectId: string): Promise<PreviewVersionRecord[]>;
   decideChangeRequest(
     projectId: string,
     feedbackId: string,

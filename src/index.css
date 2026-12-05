@@ -152,6 +152,30 @@
   background-position: center;
 }
 
+/* Cobalt diagonal hatch for Done (waiting approval) progress segments */
+.texture-hatch-cobalt {
+  background-color: var(--sand-50);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(26, 59, 184, 0.38) 0px,
+    rgba(26, 59, 184, 0.38) 2px,
+    transparent 2px,
+    transparent 6px
+  );
+}
+
+/* Sand diagonal hatch with terracotta stripe for Doing progress segments */
+.texture-stripe-terracotta {
+  background-color: var(--sand-200);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(196, 85, 58, 0.32) 0px,
+    rgba(196, 85, 58, 0.32) 3px,
+    transparent 3px,
+    transparent 7px
+  );
+}
+
 /* Sand loading skeleton shimmer */
 @keyframes sandPulse {
   0%, 100% {

@@ -168,6 +168,7 @@ export const localAdapter: BriefLoopApi = {
       off_days: [],
       deadline_iso: input.deadline_iso || defaultDeadline,
       reminder_time: '19:00',
+      preview_url: null,
       created_at: createdAt,
       updated_at: createdAt,
     };
@@ -213,6 +214,7 @@ export const localAdapter: BriefLoopApi = {
       brief_versions: [],
       milestones: generateMilestonesFromRequirements(projectId, requirements),
       daily_updates: [],
+      preview_versions: [],
       feedback: [],
       activity_log: [
         {
@@ -246,7 +248,7 @@ export const localAdapter: BriefLoopApi = {
     return token;
   },
 
-  async sendMessage(projectId, sender, text): Promise<ProjectBundle> {
+  async sendMessage(projectId, sender, text, questionKey): Promise<ProjectBundle> {
     const bundle = await this.getProject(projectId);
     if (!bundle) throw new Error('Project not found');
 
@@ -262,9 +264,8 @@ export const localAdapter: BriefLoopApi = {
     });
 
     if (sender === 'client') {
-      // 1. Check if client is asking a question that matches an already-confirmed requirement (AUTO instant answer)
       const isQuestion = cleanText.includes('?') || /^(what|when|how|kitna|kab|kya|kaun)/i.test(cleanText);
-      if (isQuestion) {
+      if (isQuestion && !questionKey) {
         const normMsg = normalizeForMatch(cleanText);
         const matchedConfirmed = bundle.requirements.find(
           (r) =>
@@ -287,13 +288,21 @@ export const localAdapter: BriefLoopApi = {
         }
       }
 
-      // 2. Chat-to-brief sync: match against checklist patterns for open items
       const checklist = CHECKLISTS[bundle.project.project_type] || CHECKLISTS.custom;
       const openKeys = new Set(
         bundle.open_items.filter((o) => !o.resolved).map((o) => o.checklist_key)
       );
+      const explicitDef = questionKey
+        ? checklist.find((c) => c.key === questionKey) ||
+          ({
+            key: questionKey,
+            label:
+              bundle.open_items.find((o) => o.checklist_key === questionKey)?.title ||
+              questionKey,
+          } as { key: string; label: string })
+        : null;
       const candidateChecklist = checklist.filter((c) => openKeys.has(c.key));
-      const matchedDef = matchChecklistItemInMessage(cleanText, candidateChecklist);
+      const matchedDef = explicitDef || matchChecklistItemInMessage(cleanText, candidateChecklist);
 
       if (matchedDef && validateEvidenceQuote(cleanText, cleanText)) {
         const proposal: BriefUpdateProposed = {
@@ -473,8 +482,9 @@ export const localAdapter: BriefLoopApi = {
   async approveMilestone(projectId, milestoneId): Promise<ProjectBundle> {
     const bundle = await this.getProject(projectId);
     if (!bundle) throw new Error('Project not found');
+    const approvedAt = nowIso();
     bundle.milestones = bundle.milestones.map((m) =>
-      m.id === milestoneId ? { ...m, status: 'approved' } : m
+      m.id === milestoneId ? { ...m, status: 'approved', approved_at: approvedAt } : m
     );
     addActivity(bundle, 'client', 'Step approved', 'Client approved a step.');
     return saveBundle(bundle);
@@ -592,6 +602,7 @@ export const localAdapter: BriefLoopApi = {
       target_type: input.target_type,
       target_id: input.target_id,
       target_label: input.target_label,
+      preview_version_id: input.preview_version_id,
       text: input.text.trim(),
       classification: classified.kind,
       confidence: classified.confidence,
@@ -668,6 +679,52 @@ export const localAdapter: BriefLoopApi = {
       priceAmount ? `${fb.text} (${priceAmount})` : fb.text
     );
     return saveBundle(bundle);
+  },
+
+  async setPreviewUrl(projectId, url): Promise<ProjectBundle> {
+    const bundle = await this.getProject(projectId);
+    if (!bundle) throw new Error('Project not found');
+    bundle.project.preview_url = url ? url.trim() : null;
+    addActivity(
+      bundle,
+      'builder',
+      'Preview link updated',
+      url ? `Set live preview to ${url.trim()}` : 'Cleared live preview link.'
+    );
+    return saveBundle(bundle);
+  },
+
+  async markPreviewVersion(projectId, note): Promise<ProjectBundle> {
+    const bundle = await this.getProject(projectId);
+    if (!bundle) throw new Error('Project not found');
+    if (!bundle.project.preview_url) {
+      throw new Error('Save a preview link before marking a new version.');
+    }
+    const existing = bundle.preview_versions || [];
+    const nextVer = existing.length ? Math.max(...existing.map((v) => v.version)) + 1 : 1;
+    bundle.preview_versions = [
+      {
+        id: uuid(),
+        project_id: projectId,
+        version: nextVer,
+        url: bundle.project.preview_url,
+        note: note.trim() || `Preview v${nextVer}`,
+        created_at: nowIso(),
+      },
+      ...existing,
+    ];
+    addActivity(
+      bundle,
+      'builder',
+      `Preview v${nextVer} marked`,
+      note.trim() || bundle.project.preview_url
+    );
+    return saveBundle(bundle);
+  },
+
+  async listPreviewVersions(projectId) {
+    const bundle = await this.getProject(projectId);
+    return bundle?.preview_versions || [];
   },
 
   async updateSettings(projectId, patch): Promise<ProjectBundle> {

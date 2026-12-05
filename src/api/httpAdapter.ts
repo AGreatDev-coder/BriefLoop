@@ -79,6 +79,15 @@ export const httpAdapter: BriefLoopApi = {
   async submitFeedback() {
     return notImplemented('submitFeedback');
   },
+  async setPreviewUrl() {
+    return notImplemented('setPreviewUrl');
+  },
+  async markPreviewVersion() {
+    return notImplemented('markPreviewVersion');
+  },
+  async listPreviewVersions() {
+    return notImplemented('listPreviewVersions');
+  },
   async decideChangeRequest() {
     return notImplemented('decideChangeRequest');
   },
