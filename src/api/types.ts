@@ -195,15 +195,22 @@ export interface ScoreTransactionRecord {
 export interface ProjectRequestRecord {
   id: string;
   builder_id: string;
+  client_id?: string;
   client_name: string;
   title: string;
   description: string;
+  category?: string;
   budget: string;
   expected_deadline: string;
   features: string[];
   project_weight?: ProjectWeight;
+  deliverables?: string[];
+  attachments?: string[];
+  additional_notes?: string;
+  builder_response_note?: string;
+  project_id?: string;
   received_at: string;
-  status: 'pending' | 'accepted' | 'rejected';
+  status: 'pending' | 'accepted' | 'rejected' | 'clarification_requested';
 }
 
 export type BuildScoreLevel =
@@ -225,6 +232,120 @@ export interface BuildScoreSummary {
 
 export type UserRole = 'builder' | 'client';
 
+export type ExperienceLevel = 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
+export type AvailabilityStatus = 'Available' | 'Limited Availability' | 'Unavailable';
+export type ClientType = 'Individual' | 'Startup' | 'Agency' | 'Enterprise';
+
+export interface PortfolioProjectRecord {
+  id: string;
+  title: string;
+  description: string;
+  cover_image?: string;
+  tech_stack: string[];
+  category: string;
+  live_url?: string;
+  github_url?: string;
+  completion_date: string;
+  screenshots?: string[];
+  is_verified_client_work: boolean; // true ONLY for verified closed BriefLoop projects
+  verified_project_id?: string;
+}
+
+export interface BuilderServiceRecord {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  price_min?: number;
+  price_max?: number;
+  price_label?: string;
+  delivery_days: number;
+  technologies: string[];
+}
+
+export interface BuilderProfileRecord {
+  user_id: string;
+  full_name: string;
+  avatar_url?: string;
+  title: string;
+  bio: string;
+  location?: string;
+  experience_level: ExperienceLevel;
+  availability: AvailabilityStatus;
+  member_since: string;
+  published: boolean;
+  primary_skills: string[];
+  secondary_skills: string[];
+  languages: string[];
+  frameworks: string[];
+  tools: string[];
+  specializations: string[];
+  preferred_categories: string[];
+  preferred_workload?: string;
+  portfolio: PortfolioProjectRecord[];
+  services: BuilderServiceRecord[];
+  build_rating: number;
+  completed_projects: number;
+  on_time_rate: number;
+  update_consistency: number;
+  weight_experience: Record<ProjectWeight, number>;
+  last_active_at: string;
+  updated_at: string;
+}
+
+export interface ClientProfileRecord {
+  user_id: string;
+  full_name: string;
+  avatar_url?: string;
+  company_name?: string;
+  client_type: ClientType;
+  bio: string;
+  location?: string;
+  website_url?: string;
+  published: boolean;
+  show_history_publicly: boolean;
+  interested_categories: string[];
+  preferred_technologies: string[];
+  budget_range: string;
+  preferred_duration: string;
+  preferred_experience: ExperienceLevel | 'Any';
+  updated_at: string;
+}
+
+export interface SavedBuilderRecord {
+  id: string;
+  client_id: string;
+  builder_id: string;
+  folder: string;
+  note?: string;
+  saved_at: string;
+}
+
+export type RatingFilterRange = 'all' | 'below_700' | '700_899' | '900_1099' | '1100_1299' | '1300_plus';
+
+export type BuilderSortOption =
+  | 'recommended'
+  | 'recently_joined'
+  | 'most_relevant'
+  | 'highest_rating'
+  | 'lowest_rating'
+  | 'most_experienced'
+  | 'recently_active'
+  | 'price_low_high'
+  | 'price_high_low';
+
+export interface BuilderDiscoveryFilters {
+  search: string;
+  skills: string[];
+  category: string;
+  experience: string;
+  ratingRange: RatingFilterRange;
+  availability: string;
+  maxBudget: number | null;
+  location: string;
+  sortBy: BuilderSortOption;
+}
+
 export interface UserRecord {
   id: string;
   name: string;
@@ -232,6 +353,7 @@ export interface UserRecord {
   password_hash: string;
   salt: string;
   role: UserRole;
+  roles?: UserRole[];
   created_at: string;
 }
 

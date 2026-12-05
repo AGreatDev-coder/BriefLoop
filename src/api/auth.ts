@@ -87,6 +87,7 @@ export interface AuthApi {
   }): Promise<{ canSetPassword: boolean }>;
   ensureDemoSeed(): Promise<void>;
   loginAsDemo(role: UserRole, projectId?: string): Promise<AuthSession>;
+  switchActiveRole(role: UserRole): Promise<AuthSession>;
   checkRateLimit(email: string): number;
 }
 
@@ -281,7 +282,8 @@ export const localAuthAdapter: AuthApi = {
     }
 
     const user = await db.users.where('email').equals(cleanEmail).first();
-    if (!user || user.role !== role) {
+    const allowedRoles = user?.roles?.length ? user.roles : user ? [user.role] : [];
+    if (!user || !allowedRoles.includes(role)) {
       recordFailedAttempt(cleanEmail);
       const nowBlocked = this.checkRateLimit(cleanEmail);
       if (nowBlocked > 0) throw new RateLimitError(nowBlocked);
@@ -299,7 +301,7 @@ export const localAuthAdapter: AuthApi = {
     clearFailedAttempts(cleanEmail);
     const session: AuthSession = {
       userId: user.id,
-      role: user.role,
+      role,
       name: user.name,
       email: user.email,
       expiresAt: addDays(new Date(), keepLoggedIn ? 30 : 7).toISOString(),
@@ -610,6 +612,22 @@ export const localAuthAdapter: AuthApi = {
     saveSession(session, false);
     return session;
   },
+
+  async switchActiveRole(role: UserRole): Promise<AuthSession> {
+    const current = this.getSession();
+    if (!current) throw new Error('Please sign in first.');
+    const user = await db.users.get(current.userId);
+    if (user) {
+      const roles = Array.from(new Set([...(user.roles || [user.role]), role]));
+      await db.users.update(user.id, { roles });
+    }
+    const nextSession: AuthSession = {
+      ...current,
+      role,
+    };
+    saveSession(nextSession, false);
+    return nextSession;
+  },
 };
 
 function notImplementedAuth(fn: string): never {
@@ -631,6 +649,7 @@ export const httpAuthAdapter: AuthApi = {
   resetPasswordDemo: () => notImplementedAuth('resetPasswordDemo'),
   ensureDemoSeed: async () => {},
   loginAsDemo: () => notImplementedAuth('loginAsDemo'),
+  switchActiveRole: () => notImplementedAuth('switchActiveRole'),
   checkRateLimit: () => 0,
 };
 

@@ -1032,7 +1032,7 @@ export const localAdapter: BriefLoopApi = {
     pastBundle.project.status = 'closed';
     pastBundle.project.project_weight = 'Medium';
     pastBundle.milestones = pastBundle.milestones.map((m) => ({ ...m, status: 'approved' as const }));
-    pastBundle.daily_updates = [5, 6, 7, 8, 9].map((daysAgo) => {
+    pastBundle.daily_updates = [4, 5, 6, 7, 8, 9, 10].map((daysAgo) => {
       const d = format(subDays(new Date(), daysAgo), 'yyyy-MM-dd');
       return {
         id: uuid(),
@@ -1041,7 +1041,7 @@ export const localAdapter: BriefLoopApi = {
         note: 'Completed section & shared preview.',
         client_summary: 'Completed section & shared preview.',
         reactions: [],
-        created_at: `${d}T16:30:00.000Z`,
+        created_at: `${d}T10:00:00.000Z`,
       };
     });
     await saveBundle(pastBundle);

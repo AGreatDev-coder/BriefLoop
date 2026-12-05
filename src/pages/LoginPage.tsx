@@ -163,7 +163,7 @@ export default function LoginPage() {
                   : 'bg-sand-100 text-cobalt-800 border-sand-400 hover:border-cobalt-600'
               }`}
             >
-              I&rsquo;m the builder
+              Continue as Builder
             </button>
             <button
               type="button"
@@ -175,7 +175,7 @@ export default function LoginPage() {
                   : 'bg-sand-100 text-cobalt-800 border-sand-400 hover:border-cobalt-600'
               }`}
             >
-              I&rsquo;m the client
+              Continue as Client
             </button>
           </div>
 

@@ -28,6 +28,7 @@ interface AppState {
 
   refreshSession: () => void;
   signOut: () => void;
+  switchRole: (role: ViewRole) => Promise<void>;
   setViewRole: (role: ViewRole) => void;
   clearNotice: () => void;
   clearError: () => void;
@@ -140,6 +141,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   signOut: () => {
     authApi.signOut();
     set({ session: null, projects: [], activeBundle: null });
+  },
+  switchRole: async (role) => {
+    const nextSession = await authApi.switchActiveRole(role);
+    set({
+      session: nextSession,
+      viewRole: role,
+      projects: [],
+      projectBundles: [],
+      activeBundle: null,
+      notice: `Switched to ${role === 'builder' ? 'Builder' : 'Client'} workspace.`,
+    });
   },
   setViewRole: (role) => set({ viewRole: role }),
   clearNotice: () => set({ notice: null }),

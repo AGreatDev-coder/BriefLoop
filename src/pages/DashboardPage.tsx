@@ -2,7 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../store/useAppStore';
 import { getLlmSettings, saveLlmSettings } from '../engine/llmAdapter';
-import type { MilestoneRecord, ProjectBundle } from '../api/types';
+import {
+  computeBuilderProfileCompletion,
+  getBuilderProfile,
+  respondToProjectRequest,
+} from '../api/marketplace';
+import type { BuilderProfileRecord, MilestoneRecord, ProjectBundle } from '../api/types';
 import PullTabIndex from '../components/PullTabIndex';
 import AccountMenu from '../components/AccountMenu';
 import { StampButton } from '../components/PaperPrimitives';
@@ -18,6 +23,7 @@ type DashboardTab = 'all' | 'ongoing' | 'past' | 'requests' | 'analytics';
 
 export default function DashboardPage() {
   const {
+    session,
     projectBundles,
     buildScore,
     projectRequests,
@@ -26,8 +32,6 @@ export default function DashboardPage() {
     loadSampleProject,
     resetDemoData,
     deleteProject,
-    acceptProjectRequest,
-    rejectProjectRequest,
     toggleProjectPause,
     updateMilestoneStatus,
   } = useAppStore();
@@ -39,10 +43,14 @@ export default function DashboardPage() {
   const [llmSaved, setLlmSaved] = useState(false);
   const [activeTab, setActiveTab] = useState<DashboardTab>('all');
   const [quickUpdateBundle, setQuickUpdateBundle] = useState<ProjectBundle | null>(null);
+  const [builderProfile, setBuilderProfile] = useState<BuilderProfileRecord | null>(null);
 
   useEffect(() => {
     fetchDashboardData();
-  }, [fetchDashboardData]);
+    if (session) {
+      getBuilderProfile(session.userId).then(setBuilderProfile);
+    }
+  }, [fetchDashboardData, session]);
 
   const ongoingBundles = useMemo(
     () => projectBundles.filter((b) => b.project.status !== 'closed' && !b.project.cancelled),
@@ -55,8 +63,25 @@ export default function DashboardPage() {
   );
 
   const pendingRequestsCount = useMemo(
-    () => projectRequests.filter((r) => r.status === 'pending').length,
+    () =>
+      projectRequests.filter(
+        (r) => r.status === 'pending' || r.status === 'clarification_requested'
+      ).length,
     [projectRequests]
+  );
+
+  const pendingApprovalsCount = useMemo(
+    () =>
+      ongoingBundles.reduce(
+        (sum, b) => sum + b.milestones.filter((m) => m.status === 'done').length,
+        0
+      ),
+    [ongoingBundles]
+  );
+
+  const profileCompletion = useMemo(
+    () => (builderProfile ? computeBuilderProfileCompletion(builderProfile) : null),
+    [builderProfile]
   );
 
   // Compute attention / deadline warnings for active projects
@@ -249,6 +274,9 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap gap-3">
+          <StampButton variant="sand" onClick={() => navigate('/app/profile')}>
+            Builder Profile {profileCompletion ? `(${profileCompletion.percent}%)` : ''}
+          </StampButton>
           <StampButton variant="sand" onClick={handleLoadSample}>
             Load Sample Project
           </StampButton>
@@ -256,6 +284,37 @@ export default function DashboardPage() {
             <span>+ New Brief</span>
             <HandInkArrow direction="right" />
           </StampButton>
+        </div>
+      </div>
+
+      {/* Quick Builder Overview Strip */}
+      <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="paper-sheet p-3.5">
+          <div className="text-[10px] font-mono uppercase text-cobalt-800/70">Active Projects</div>
+          <div className="text-2xl font-mono font-bold text-cobalt-950 mt-0.5">{ongoingBundles.length}</div>
+        </div>
+        <div className="paper-sheet p-3.5">
+          <div className="text-[10px] font-mono uppercase text-cobalt-800/70">Pending Client Approvals</div>
+          <div className="text-2xl font-mono font-bold text-terracotta-700 mt-0.5">{pendingApprovalsCount}</div>
+        </div>
+        <div className="paper-sheet p-3.5">
+          <div className="text-[10px] font-mono uppercase text-cobalt-800/70">Incoming Requests</div>
+          <div className="text-2xl font-mono font-bold text-cobalt-950 mt-0.5">{pendingRequestsCount}</div>
+        </div>
+        <div className="paper-sheet p-3.5 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-mono uppercase text-cobalt-800/70">Profile Status</div>
+            <div className="text-sm font-mono font-bold text-cobalt-950 mt-1">
+              {builderProfile?.published ? 'Published' : 'Draft'} · {profileCompletion?.percent ?? 0}%
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/app/profile')}
+            className="text-[11px] font-mono uppercase text-terracotta-700 hover:underline cursor-pointer"
+          >
+            Edit
+          </button>
         </div>
       </div>
 
@@ -352,10 +411,16 @@ export default function DashboardPage() {
             <ProjectRequestsSection
               requests={projectRequests}
               onAccept={async (id) => {
-                await acceptProjectRequest(id);
+                await respondToProjectRequest(id, 'accept');
+                await fetchDashboardData();
               }}
               onReject={async (id) => {
-                await rejectProjectRequest(id);
+                await respondToProjectRequest(id, 'reject');
+                await fetchDashboardData();
+              }}
+              onClarify={async (id, note) => {
+                await respondToProjectRequest(id, 'clarify', note);
+                await fetchDashboardData();
               }}
             />
           )}

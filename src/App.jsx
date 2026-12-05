@@ -11,7 +11,11 @@ import SignupPage from './pages/SignupPage';
 import InvitePage from './pages/InvitePage';
 import ForgotPage from './pages/ForgotPage';
 import DashboardPage from './pages/DashboardPage';
+import BuilderProfilePage from './pages/BuilderProfilePage';
+import PublicBuilderProfilePage from './pages/PublicBuilderProfilePage';
 import ClientDashboardPage from './pages/ClientDashboardPage';
+import ClientProfilePage from './pages/ClientProfilePage';
+import PublicClientProfilePage from './pages/PublicClientProfilePage';
 import NewBriefPage from './pages/NewBriefPage';
 import ProjectWorkspacePage from './pages/ProjectWorkspacePage';
 
@@ -51,6 +55,14 @@ export default function App() {
             }
           />
           <Route
+            path="/app/profile"
+            element={
+              <RequireRole role="builder">
+                <BuilderProfilePage />
+              </RequireRole>
+            }
+          />
+          <Route
             path="/app/new"
             element={
               <RequireRole role="builder">
@@ -74,6 +86,22 @@ export default function App() {
                 <ClientDashboardPage />
               </RequireRole>
             }
+          />
+          <Route
+            path="/client/profile"
+            element={
+              <RequireRole role="client">
+                <ClientProfilePage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/builders/:builderId"
+            element={<PublicBuilderProfilePage />}
+          />
+          <Route
+            path="/clients/:clientId"
+            element={<PublicClientProfilePage />}
           />
           <Route
             path="/client/p/:id"

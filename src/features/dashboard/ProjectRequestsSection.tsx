@@ -6,17 +6,23 @@ interface ProjectRequestsSectionProps {
   requests: ProjectRequestRecord[];
   onAccept: (requestId: string) => Promise<void>;
   onReject: (requestId: string) => Promise<void>;
+  onClarify?: (requestId: string, note: string) => Promise<void>;
 }
 
 export const ProjectRequestsSection: React.FC<ProjectRequestsSectionProps> = ({
   requests,
   onAccept,
   onReject,
+  onClarify,
 }) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [clarifyId, setClarifyId] = useState<string | null>(null);
+  const [clarifyNote, setClarifyNote] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const pendingRequests = requests.filter((r) => r.status === 'pending');
+  const openRequests = requests.filter(
+    (r) => r.status === 'pending' || r.status === 'clarification_requested'
+  );
 
   const handleAccept = async (id: string) => {
     setBusyId(id);
@@ -36,6 +42,18 @@ export const ProjectRequestsSection: React.FC<ProjectRequestsSectionProps> = ({
     }
   };
 
+  const handleClarifySubmit = async (id: string) => {
+    if (!onClarify) return;
+    setBusyId(id);
+    try {
+      await onClarify(id, clarifyNote);
+      setClarifyId(null);
+      setClarifyNote('');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <section className="space-y-4">
       <div>
@@ -43,19 +61,20 @@ export const ProjectRequestsSection: React.FC<ProjectRequestsSectionProps> = ({
           Incoming Pipeline
         </span>
         <h2 className="text-xl font-bold text-sand-50">
-          Project Requests ({pendingRequests.length})
+          Project Requests ({openRequests.length})
         </h2>
       </div>
 
-      {pendingRequests.length === 0 ? (
+      {openRequests.length === 0 ? (
         <div className="paper-sheet rounded-sm p-6 text-center text-sm text-cobalt-800/80">
-          No pending project requests. Load the sample project to preview incoming client requests.
+          No pending project requests. Load the sample project or publish your Builder Profile to receive client requests.
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {pendingRequests.map((req) => {
+          {openRequests.map((req) => {
             const isExpanded = expandedId === req.id;
             const isBusy = busyId === req.id;
+            const isClarifying = clarifyId === req.id;
 
             return (
               <article
@@ -65,9 +84,17 @@ export const ProjectRequestsSection: React.FC<ProjectRequestsSectionProps> = ({
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 bg-terracotta-500/15 text-terracotta-700 border border-terracotta-500/40 rounded-sm font-bold">
-                          New Request
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 border rounded-sm font-bold ${
+                            req.status === 'clarification_requested'
+                              ? 'bg-cobalt-800/10 text-cobalt-950 border-cobalt-800/40'
+                              : 'bg-terracotta-500/15 text-terracotta-700 border-terracotta-500/40'
+                          }`}
+                        >
+                          {req.status === 'clarification_requested'
+                            ? 'Clarification Requested'
+                            : 'New Request'}
                         </span>
                         {req.project_weight && (
                           <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 bg-sand-200 text-cobalt-950 rounded-sm font-semibold">
@@ -96,15 +123,65 @@ export const ProjectRequestsSection: React.FC<ProjectRequestsSectionProps> = ({
                   </p>
 
                   {isExpanded && (
-                    <div className="mt-4 p-3 bg-sand-100 border border-cobalt-800/15 rounded-sm">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-cobalt-800/70 font-bold mb-2">
-                        Required Features & Scope
+                    <div className="mt-4 p-3 bg-sand-100 border border-cobalt-800/15 rounded-sm space-y-2">
+                      {req.features.length > 0 && (
+                        <div>
+                          <div className="text-[10px] font-mono uppercase tracking-wider text-cobalt-800/70 font-bold mb-1">
+                            Required Skills & Features
+                          </div>
+                          <ul className="space-y-1 text-xs text-cobalt-950 list-disc pl-4">
+                            {req.features.map((feat, idx) => (
+                              <li key={idx}>{feat}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {req.deliverables && req.deliverables.length > 0 && (
+                        <div>
+                          <div className="text-[10px] font-mono uppercase tracking-wider text-cobalt-800/70 font-bold mb-1">
+                            Deliverables
+                          </div>
+                          <ul className="space-y-1 text-xs text-cobalt-950 list-disc pl-4">
+                            {req.deliverables.map((d, idx) => (
+                              <li key={idx}>{d}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {req.additional_notes && (
+                        <div className="text-xs text-cobalt-800">
+                          <strong>Notes:</strong> {req.additional_notes}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {isClarifying && (
+                    <div className="mt-3 p-3 bg-sand-100 border border-cobalt-800/20 space-y-2">
+                      <textarea
+                        rows={2}
+                        value={clarifyNote}
+                        onChange={(e) => setClarifyNote(e.target.value)}
+                        placeholder="Ask the client for any missing details..."
+                        className="w-full px-2.5 py-1.5 text-xs bg-sand-50 border border-cobalt-800/25 text-cobalt-950"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setClarifyId(null)}
+                          className="text-xs font-mono uppercase text-cobalt-800 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleClarifySubmit(req.id)}
+                          className="px-3 py-1 text-xs font-mono uppercase bg-cobalt-800 text-sand-50 cursor-pointer"
+                        >
+                          Send Clarification Request
+                        </button>
                       </div>
-                      <ul className="space-y-1.5 text-xs text-cobalt-950 list-disc pl-4">
-                        {req.features.map((feat, idx) => (
-                          <li key={idx}>{feat}</li>
-                        ))}
-                      </ul>
                     </div>
                   )}
                 </div>
@@ -118,19 +195,30 @@ export const ProjectRequestsSection: React.FC<ProjectRequestsSectionProps> = ({
                     {isBusy ? 'Processing...' : 'Accept Request'}
                   </StampButton>
 
+                  {onClarify && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => setClarifyId(isClarifying ? null : req.id)}
+                      className="px-3 py-1.5 text-xs font-mono uppercase tracking-wider border border-cobalt-800/40 text-cobalt-950 hover:bg-sand-200 rounded-sm cursor-pointer"
+                    >
+                      Ask Clarification
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleReject(req.id)}
-                    className="px-3 py-1.5 text-xs font-mono uppercase tracking-wider border border-terracotta-600/50 text-terracotta-700 hover:bg-terracotta-500/10 rounded-sm"
+                    className="px-3 py-1.5 text-xs font-mono uppercase tracking-wider border border-terracotta-600/50 text-terracotta-700 hover:bg-terracotta-500/10 rounded-sm cursor-pointer"
                   >
-                    Reject Request
+                    Reject
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setExpandedId(isExpanded ? null : req.id)}
-                    className="ml-auto px-2.5 py-1.5 text-xs font-mono uppercase tracking-wider text-cobalt-800 hover:text-cobalt-950"
+                    className="ml-auto px-2.5 py-1.5 text-xs font-mono uppercase tracking-wider text-cobalt-800 hover:text-cobalt-950 cursor-pointer"
                   >
                     {isExpanded ? 'Hide Details' : 'View Details'}
                   </button>
