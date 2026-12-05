@@ -1,0 +1,211 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --sand-50: #FAF5E9;
+  --sand-100: #F3EAD7;
+  --sand-200: #E6D8BC;
+  --sand-400: #C9B68F;
+  --sand-600: #8C7A55;
+  --cobalt-950: #071344;
+  --cobalt-800: #12288A;
+  --cobalt-600: #1A3BB8;
+  --cobalt-400: #5A7AE0;
+  --terracotta-700: #9C3A22;
+  --terracotta-600: #A8432A;
+  --terracotta-500: #C4553A;
+  --terracotta-300: #E8896C;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--cobalt-800);
+    color: var(--sand-50);
+    font-family: 'Instrument Sans', system-ui, sans-serif;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  *:focus-visible {
+    outline: 3px solid var(--cobalt-600);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--sand-50);
+  }
+
+  .on-cobalt *:focus-visible {
+    outline: 3px solid var(--terracotta-500);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--sand-50);
+  }
+}
+
+/* Global warm-tinted paper grain overlay */
+.global-grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.08;
+  mix-blend-mode: multiply;
+  background-color: rgba(196, 85, 58, 0.04);
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+
+/* Paper card with cobalt-tinted depth — separates cleanly on both sand-100 and cobalt-800 */
+.paper-sheet {
+  position: relative;
+  background-color: var(--sand-50);
+  color: var(--cobalt-800);
+  border: 1px solid rgba(18, 40, 138, 0.28);
+  box-shadow: 5px 7px 0px rgba(7, 19, 68, 0.3);
+}
+
+.paper-sheet-dark {
+  position: relative;
+  background-color: var(--cobalt-800);
+  color: var(--sand-50);
+  border: 1px solid var(--cobalt-400);
+  box-shadow: 5px 7px 0px rgba(7, 19, 68, 0.35);
+}
+
+/* Tonal radial lift behind 3D hero crumple */
+.hero-cobalt-backdrop {
+  background-color: var(--cobalt-800);
+  background-image: radial-gradient(circle at 55% 48%, rgba(90, 122, 224, 0.24) 0%, transparent 65%);
+}
+
+/* Masking tape strips */
+.tape-strip {
+  position: absolute;
+  width: 78px;
+  height: 22px;
+  background-color: rgba(230, 216, 188, 0.85);
+  border-left: 1px dashed var(--sand-400);
+  border-right: 1px dashed var(--sand-400);
+  box-shadow: 0 1px 2px rgba(7, 19, 68, 0.18);
+  pointer-events: none;
+  z-index: 10;
+}
+
+.tape-strip-terracotta {
+  position: absolute;
+  width: 86px;
+  height: 22px;
+  background-color: rgba(196, 85, 58, 0.9);
+  border-left: 1px dashed rgba(7, 19, 68, 0.35);
+  border-right: 1px dashed rgba(7, 19, 68, 0.35);
+  box-shadow: 0 1px 2px rgba(7, 19, 68, 0.25);
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* Ink stamp styling */
+.ink-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: 'DM Mono', monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  border: 2px solid currentColor;
+  padding: 0.45rem 0.9rem;
+  transition: transform 220ms cubic-bezier(0.22, 1.35, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1.35, 0.36, 1),
+    background-color 160ms ease;
+}
+
+.ink-stamp:hover {
+  transform: translate(-2px, -2px) rotate(-1deg);
+}
+
+.ink-stamp:active {
+  transform: translate(2px, 2px) scale(0.98);
+}
+
+/* Cobalt highlighter swipe for Confirmed items */
+.highlighter-cobalt {
+  background-color: rgba(26, 59, 184, 0.88);
+  color: var(--sand-50);
+  padding: 0.1em 0.4em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* Terracotta wavy underline for Red-flag words (text color unchanged) */
+.redflag-wavy {
+  background-color: transparent;
+  color: inherit;
+  text-decoration: underline wavy var(--terracotta-500) 2px;
+  text-underline-offset: 4px;
+}
+
+/* Perforation dots for tear-off ticket */
+.perforation-line {
+  background-image: radial-gradient(circle, var(--cobalt-950) 4px, transparent 4.5px);
+  background-size: 18px 10px;
+  background-repeat: repeat-x;
+  background-position: center;
+}
+
+/* Sand loading skeleton shimmer */
+@keyframes sandPulse {
+  0%, 100% {
+    background-color: var(--sand-200);
+  }
+  50% {
+    background-color: var(--sand-100);
+  }
+}
+
+.sand-skeleton {
+  animation: sandPulse 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.calm-mode *,
+.calm-mode *::before,
+.calm-mode *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media print {
+  html,
+  body {
+    background-color: #FAF5E9 !important;
+    color: #12288A !important;
+  }
+  .paper-sheet,
+  .paper-sheet-dark {
+    background-color: #FAF5E9 !important;
+    color: #12288A !important;
+    border: 1px solid #C9B68F !important;
+    box-shadow: none !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
