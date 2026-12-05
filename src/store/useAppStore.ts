@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { api, MilestoneRecord, ProjectBundle, ProjectRecord } from '../api';
+import {
+  api,
+  BuildScoreSummary,
+  MilestoneRecord,
+  ProjectBundle,
+  ProjectRecord,
+  ProjectRequestRecord,
+} from '../api';
 import { authApi } from '../api/auth';
 import { AuthSession } from '../api/types';
 import { ProjectType } from '../engine/types';
@@ -9,6 +16,9 @@ export type ViewRole = 'builder' | 'client';
 interface AppState {
   session: AuthSession | null;
   projects: ProjectRecord[];
+  projectBundles: ProjectBundle[];
+  buildScore: BuildScoreSummary | null;
+  projectRequests: ProjectRequestRecord[];
   activeBundle: ProjectBundle | null;
   loading: boolean;
   error: string | null;
@@ -24,6 +34,10 @@ interface AppState {
   clearUnreadChat: () => void;
 
   fetchProjects: () => Promise<void>;
+  fetchDashboardData: () => Promise<void>;
+  acceptProjectRequest: (requestId: string) => Promise<ProjectBundle>;
+  rejectProjectRequest: (requestId: string) => Promise<void>;
+  toggleProjectPause: (projectId: string) => Promise<void>;
   loadProject: (id: string, silent?: boolean) => Promise<void>;
   loadProjectByToken: (token: string, silent?: boolean) => Promise<void>;
   createProject: (input: {
@@ -71,6 +85,10 @@ interface AppState {
       mediaFile?: File | null;
       suggested_milestone_id?: string;
       suggested_status?: 'in_progress' | 'done';
+      pending_tasks?: string;
+      blockers?: string;
+      next_actions?: string;
+      progress_percent?: number;
     }
   ) => Promise<void>;
   toggleOffDay: (projectId: string, date: string) => Promise<void>;
@@ -108,6 +126,9 @@ interface AppState {
 export const useAppStore = create<AppState>((set, get) => ({
   session: authApi.getSession(),
   projects: [],
+  projectBundles: [],
+  buildScore: null,
+  projectRequests: [],
   activeBundle: null,
   loading: false,
   error: null,
@@ -133,6 +154,45 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch (e: unknown) {
       set({ error: e instanceof Error ? e.message : 'Failed to load projects', loading: false });
     }
+  },
+
+  async fetchDashboardData() {
+    set({ loading: true, error: null });
+    try {
+      const [bundles, buildScore, projectRequests] = await Promise.all([
+        api.listProjectBundles(),
+        api.getBuildScoreSummary(),
+        api.listProjectRequests(),
+      ]);
+      set({
+        projectBundles: bundles,
+        projects: bundles.map((b) => b.project),
+        buildScore,
+        projectRequests,
+        loading: false,
+      });
+    } catch (e: unknown) {
+      set({ error: e instanceof Error ? e.message : 'Failed to load dashboard', loading: false });
+    }
+  },
+
+  async acceptProjectRequest(requestId) {
+    const bundle = await api.acceptProjectRequest(requestId);
+    await get().fetchDashboardData();
+    set({ notice: `Accepted "${bundle.project.title}" into Ongoing Projects.` });
+    return bundle;
+  },
+
+  async rejectProjectRequest(requestId) {
+    await api.rejectProjectRequest(requestId);
+    await get().fetchDashboardData();
+    set({ notice: 'Project request declined.' });
+  },
+
+  async toggleProjectPause(projectId) {
+    await api.toggleProjectPause(projectId);
+    await get().fetchDashboardData();
+    set({ notice: 'Project pause status updated.' });
   },
 
   async loadProject(id, silent = false) {
@@ -230,6 +290,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     await api.resetDemoData();
     set({
       projects: [],
+      projectBundles: [],
+      buildScore: null,
+      projectRequests: [],
       activeBundle: null,
       notice: 'All demo data cleared from browser storage.',
     });

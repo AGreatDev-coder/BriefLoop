@@ -1,20 +1,35 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../store/useAppStore';
 import { getLlmSettings, saveLlmSettings } from '../engine/llmAdapter';
+import type { MilestoneRecord, ProjectBundle } from '../api/types';
 import PullTabIndex from '../components/PullTabIndex';
 import AccountMenu from '../components/AccountMenu';
 import { StampButton } from '../components/PaperPrimitives';
-import { HandInkArrow, StapleMark, WaxSealDot } from '../components/Glyphs';
+import { HandInkArrow, WaxSealDot } from '../components/Glyphs';
+import BuildScorePanel from '../features/dashboard/BuildScorePanel';
+import { OngoingProjectsSection } from '../features/dashboard/OngoingProjectsSection';
+import { PastProjectsSection } from '../features/dashboard/PastProjectsSection';
+import { ProjectRequestsSection } from '../features/dashboard/ProjectRequestsSection';
+import AnalyticsSection from '../features/dashboard/AnalyticsSection';
+import { QuickUpdateModal } from '../features/dashboard/QuickUpdateModal';
+
+type DashboardTab = 'all' | 'ongoing' | 'past' | 'requests' | 'analytics';
 
 export default function DashboardPage() {
   const {
-    projects,
+    projectBundles,
+    buildScore,
+    projectRequests,
     loading,
-    fetchProjects,
+    fetchDashboardData,
     loadSampleProject,
     resetDemoData,
     deleteProject,
+    acceptProjectRequest,
+    rejectProjectRequest,
+    toggleProjectPause,
+    updateMilestoneStatus,
   } = useAppStore();
   const navigate = useNavigate();
 
@@ -22,14 +37,83 @@ export default function DashboardPage() {
   const [showLlm, setShowLlm] = useState(false);
   const [llm, setLlm] = useState(() => getLlmSettings());
   const [llmSaved, setLlmSaved] = useState(false);
+  const [activeTab, setActiveTab] = useState<DashboardTab>('all');
+  const [quickUpdateBundle, setQuickUpdateBundle] = useState<ProjectBundle | null>(null);
 
   useEffect(() => {
-    fetchProjects();
-  }, [fetchProjects]);
+    fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  const ongoingBundles = useMemo(
+    () => projectBundles.filter((b) => b.project.status !== 'closed' && !b.project.cancelled),
+    [projectBundles]
+  );
+
+  const pastBundles = useMemo(
+    () => projectBundles.filter((b) => b.project.status === 'closed' || b.project.cancelled),
+    [projectBundles]
+  );
+
+  const pendingRequestsCount = useMemo(
+    () => projectRequests.filter((r) => r.status === 'pending').length,
+    [projectRequests]
+  );
+
+  // Compute attention / deadline warnings for active projects
+  const attentionAlerts = useMemo(() => {
+    const now = new Date();
+    const todayStr = now.toISOString().slice(0, 10);
+    const alerts: { id: string; projectId: string; title: string; message: string; severity: 'high' | 'medium' }[] = [];
+
+    for (const bundle of ongoingBundles) {
+      const { project, daily_updates } = bundle;
+      if (project.paused) continue;
+
+      if (project.deadline_iso) {
+        const diffDays = Math.ceil(
+          (new Date(project.deadline_iso).getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
+        );
+        if (diffDays < 0) {
+          alerts.push({
+            id: `overdue-${project.id}`,
+            projectId: project.id,
+            title: project.title,
+            message: `Project deadline passed ${Math.abs(diffDays)} day(s) ago (impacts Deadline Performance).`,
+            severity: 'high',
+          });
+        } else if (diffDays <= 2) {
+          alerts.push({
+            id: `due-soon-${project.id}`,
+            projectId: project.id,
+            title: project.title,
+            message: `Deadline approaching in ${diffDays} day(s).`,
+            severity: 'medium',
+          });
+        }
+      }
+
+      const workingDays = project.working_days ?? [1, 2, 3, 4, 5];
+      if (workingDays.includes(now.getDay())) {
+        const hasTodayUpdate = daily_updates.some((u) => u.date === todayStr);
+        if (!hasTodayUpdate) {
+          const deadlineHour = project.update_deadline_hour ?? 20;
+          alerts.push({
+            id: `update-due-${project.id}`,
+            projectId: project.id,
+            title: project.title,
+            message: `Daily client update due today by ${deadlineHour}:00 (counts toward 30% update consistency).`,
+            severity: now.getHours() >= deadlineHour ? 'high' : 'medium',
+          });
+        }
+      }
+    }
+
+    return alerts;
+  }, [ongoingBundles]);
 
   const handleLoadSample = async () => {
-    const bundle = await loadSampleProject();
-    navigate(`/app/p/${bundle.project.id}`);
+    await loadSampleProject();
+    await fetchDashboardData();
   };
 
   const handleReset = async () => {
@@ -44,10 +128,25 @@ export default function DashboardPage() {
     setTimeout(() => setLlmSaved(false), 2000);
   };
 
+  const handleMarkMilestoneComplete = async (projectId: string, milestone: MilestoneRecord) => {
+    await updateMilestoneStatus(projectId, milestone.id, 'done');
+    await fetchDashboardData();
+  };
+
+  const handleTogglePause = async (projectId: string) => {
+    await toggleProjectPause(projectId);
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    await deleteProject(projectId);
+    await fetchDashboardData();
+  };
+
   return (
     <div className="on-cobalt min-h-screen bg-cobalt-800 texture-felt text-sand-100 pb-24 px-5 sm:px-10 lg:px-16 pt-8">
       <PullTabIndex />
 
+      {/* Top Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-cobalt-400/40 pb-4">
         <div className="flex items-center gap-3">
           <WaxSealDot variant="terracotta" />
@@ -101,6 +200,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Optional AI Key Drawer */}
       {showLlm && (
         <form onSubmit={handleSaveLlm} className="mt-6 max-w-xl paper-sheet p-5">
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-terracotta-700">
@@ -136,107 +236,161 @@ export default function DashboardPage() {
         </form>
       )}
 
+      {/* Header & Quick Actions */}
       <div className="mt-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
         <div>
-          <h1 className="font-display font-wonky text-5xl sm:text-6xl font-black tracking-tight">
-            Active <span className="italic font-normal text-terracotta-300">Briefs.</span>
+          <h1 className="font-display font-wonky text-4xl sm:text-5xl font-black tracking-tight">
+            Builder <span className="italic font-normal text-terracotta-300">Command Desk.</span>
           </h1>
-          <p className="mt-2 text-sand-200 text-base max-w-xl">
-            Every project lives in your browser&rsquo;s IndexedDB. Open a folder, invite your
-            client with one link, or load the sample Hinglish store.
+          <p className="mt-2 text-sand-200 text-sm sm:text-base max-w-2xl">
+            Track your Build Score, manage ongoing client projects, respond to incoming requests,
+            and monitor delivery analytics in one place.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-3">
-          <StampButton variant="terracotta" onClick={() => navigate('/app/new')}>
-            + New Brief
-          </StampButton>
           <StampButton variant="sand" onClick={handleLoadSample}>
             Load Sample Project
+          </StampButton>
+          <StampButton variant="terracotta" onClick={() => navigate('/app/new')}>
+            <span>+ New Brief</span>
+            <HandInkArrow direction="right" />
           </StampButton>
         </div>
       </div>
 
-      <div className="mt-10">
-        {loading && projects.length === 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-48 border-2 border-sand-400 sand-skeleton p-6" />
-            ))}
+      {/* Build Score Hero Panel */}
+      {buildScore && (
+        <div className="mt-8">
+          <BuildScorePanel summary={buildScore} />
+        </div>
+      )}
+
+      {/* Attention & Deadline Warnings */}
+      {attentionAlerts.length > 0 && (
+        <div className="mt-6 paper-sheet rounded-sm p-4 border-l-4 border-l-terracotta-600">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[11px] font-mono uppercase tracking-[0.18em] text-terracotta-700 font-bold">
+              Attention Required ({attentionAlerts.length})
+            </span>
           </div>
-        ) : projects.length === 0 ? (
-          <div className="paper-sheet p-8 max-w-xl -rotate-1">
-            <StapleMark className="mb-3" />
-            <h2 className="font-display text-3xl font-bold text-cobalt-800">Your desk is empty.</h2>
-            <p className="mt-2 text-cobalt-800">
-              Start by pasting a raw client message, or load our pre-seeded Hinglish clothing-store
-              project to test chat, daily proof, and change control right away.
-            </p>
-            <div className="mt-5 flex flex-wrap gap-3">
-              <StampButton variant="terracotta" onClick={handleLoadSample}>
-                Load Sample Project
-              </StampButton>
-              <StampButton variant="cobalt" onClick={() => navigate('/app/new')}>
-                Paste a New Brief
-              </StampButton>
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-            {projects.map((p, idx) => (
-              <article
-                key={p.id}
-                style={{ transform: `rotate(${idx % 2 === 0 ? '-0.8deg' : '0.8deg'})` }}
-                className="paper-sheet p-6 flex flex-col justify-between transition-transform duration-200 ease-spring hover:rotate-0"
-              >
-                <div>
-                  <div className="flex items-center justify-between border-b border-sand-400 pb-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.16em] bg-cobalt-600 text-sand-50 px-2 py-0.5">
-                      {p.project_type}
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-terracotta-700">
-                      {p.status === 'closed'
-                        ? 'CLOSED'
-                        : p.frozen_version > 0
-                          ? `Frozen v${p.frozen_version}`
-                          : 'Draft'}
-                    </span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {attentionAlerts.map((alert) => {
+              const targetBundle = ongoingBundles.find((b) => b.project.id === alert.projectId) ?? null;
+              return (
+                <div
+                  key={alert.id}
+                  className={`flex items-center justify-between gap-3 p-2.5 rounded-sm border text-xs ${
+                    alert.severity === 'high'
+                      ? 'bg-terracotta-500/15 border-terracotta-600/40 text-cobalt-950'
+                      : 'bg-sand-100 border-cobalt-800/20 text-cobalt-950'
+                  }`}
+                >
+                  <div>
+                    <div className="font-bold">{alert.title}</div>
+                    <div className="text-cobalt-800/85 mt-0.5">{alert.message}</div>
                   </div>
-
-                  <h2 className="mt-3 font-display text-2xl font-bold leading-tight text-cobalt-800">
-                    {p.title}
-                  </h2>
-                  <p className="mt-1 font-mono text-xs text-cobalt-800">
-                    Client: {p.client_name} · Clarity: {p.clarity_score}%
-                  </p>
-                  <p className="mt-3 text-xs text-cobalt-800 line-clamp-2 italic">
-                    &ldquo;{p.raw_message}&rdquo;
-                  </p>
+                  {targetBundle && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickUpdateBundle(targetBundle)}
+                      className="shrink-0 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider bg-terracotta-600 text-sand-50 hover:bg-terracotta-700 rounded-sm"
+                    >
+                      Send Update
+                    </button>
+                  )}
                 </div>
-
-                <div className="mt-5 pt-3 border-t border-dashed border-sand-400 flex items-center justify-between gap-2">
-                  <StampButton
-                    variant="cobalt"
-                    onClick={() => navigate(`/app/p/${p.id}`)}
-                    className="text-[11px]"
-                  >
-                    <span>Open Folder</span>
-                    <HandInkArrow direction="right" className="w-4" />
-                  </StampButton>
-
-                  <button
-                    type="button"
-                    onClick={() => deleteProject(p.id)}
-                    className="font-mono text-[10px] uppercase text-terracotta-700 hover:text-cobalt-800 underline cursor-pointer"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </article>
-            ))}
+              );
+            })}
           </div>
-        )}
+        </div>
+      )}
+
+      {/* Section Switcher */}
+      <div className="mt-8 flex flex-wrap items-center gap-2 border-b border-cobalt-400/30 pb-3">
+        {(
+          [
+            { key: 'all', label: 'All Sections' },
+            { key: 'ongoing', label: `Ongoing (${ongoingBundles.length})` },
+            { key: 'requests', label: `Requests (${pendingRequestsCount})` },
+            { key: 'past', label: `Past (${pastBundles.length})` },
+            { key: 'analytics', label: 'Analytics' },
+          ] as { key: DashboardTab; label: string }[]
+        ).map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setActiveTab(tab.key)}
+            className={`px-3.5 py-1.5 text-xs font-mono uppercase tracking-wider rounded-sm transition-colors cursor-pointer ${
+              activeTab === tab.key
+                ? 'bg-sand-50 text-cobalt-950 font-bold shadow-paper'
+                : 'bg-cobalt-950/50 text-sand-200 hover:bg-cobalt-950 hover:text-sand-50 border border-cobalt-400/30'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
+
+      {loading && projectBundles.length === 0 ? (
+        <div className="mt-8 paper-sheet rounded-sm p-8 text-center font-mono text-xs uppercase tracking-wider text-cobalt-800">
+          Loading Projects Desk...
+        </div>
+      ) : (
+        <div className="mt-8 space-y-12">
+          {(activeTab === 'all' || activeTab === 'ongoing') && (
+            <OngoingProjectsSection
+              bundles={ongoingBundles}
+              onOpenQuickUpdate={(b) => setQuickUpdateBundle(b)}
+              onTogglePause={handleTogglePause}
+              onMarkMilestoneComplete={handleMarkMilestoneComplete}
+              onDeleteProject={handleDeleteProject}
+            />
+          )}
+
+          {(activeTab === 'all' || activeTab === 'requests') && (
+            <ProjectRequestsSection
+              requests={projectRequests}
+              onAccept={async (id) => {
+                await acceptProjectRequest(id);
+              }}
+              onReject={async (id) => {
+                await rejectProjectRequest(id);
+              }}
+            />
+          )}
+
+          {(activeTab === 'all' || activeTab === 'past') && (
+            <PastProjectsSection
+              bundles={pastBundles}
+              transactions={buildScore?.transactions ?? []}
+            />
+          )}
+
+          {(activeTab === 'all' || activeTab === 'analytics') && (
+            <AnalyticsSection
+              bundles={projectBundles}
+              buildScore={
+                buildScore ?? {
+                  score: 1000,
+                  level: 'Rising',
+                  transactions: [],
+                  trend: [{ label: 'Start', score: 1000 }],
+                  averageDeadlinePerformance: 100,
+                  averageUpdateConsistency: 100,
+                  weightDistribution: { Light: 0, Medium: 0, Heavy: 0, Critical: 0 },
+                }
+              }
+            />
+          )}
+        </div>
+      )}
+
+      {/* Quick Daily Update Modal */}
+      <QuickUpdateModal
+        bundle={quickUpdateBundle}
+        onClose={() => setQuickUpdateBundle(null)}
+      />
     </div>
   );
 }

@@ -11,6 +11,11 @@ import {
   validateEvidenceQuote,
 } from '../engine/index';
 import { authApi, ForbiddenError, NotFoundError } from './auth';
+import {
+  applyProjectCompletionRating,
+  buildScoreSummaryForUser,
+  classifyProjectWeight,
+} from './buildScore';
 import { db } from './db';
 import { generateSampleScreenshotBlob, validateAndPrepareMedia } from './media';
 import {
@@ -192,6 +197,29 @@ export const localAdapter: BriefLoopApi = {
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   },
 
+  async listProjectBundles(): Promise<ProjectBundle[]> {
+    const session = authApi.getSession();
+    if (!session) return [];
+    const all = await db.bundles.toArray();
+    if (session.role === 'builder') {
+      return all
+        .filter((b) => !b.project.builder_id || b.project.builder_id === session.userId)
+        .map(({ id: _ignored, ...rest }) => rest)
+        .sort((a, b) => b.project.updated_at.localeCompare(a.project.updated_at));
+    }
+    const memberships = await db.project_members
+      .where('user_id')
+      .equals(session.userId)
+      .toArray();
+    const allowedIds = new Set(
+      memberships.filter((m) => m.status === 'joined').map((m) => m.project_id)
+    );
+    return all
+      .filter((b) => allowedIds.has(b.project.id))
+      .map(({ id: _ignored, ...rest }) => rest)
+      .sort((a, b) => b.project.updated_at.localeCompare(a.project.updated_at));
+  },
+
   async getProject(id: string): Promise<ProjectBundle | null> {
     const { bundle } = await requireMemberBundle(id);
     return bundle;
@@ -253,6 +281,20 @@ export const localAdapter: BriefLoopApi = {
       source: r.source,
     }));
 
+    const milestones = generateMilestonesFromRequirements(projectId, requirements);
+    const deadlineStr = input.deadline_iso || defaultDeadline;
+    const durationDays = Math.max(
+      1,
+      Math.round((new Date(deadlineStr).getTime() - Date.now()) / 86400000)
+    );
+    project.project_weight = classifyProjectWeight({
+      projectType: extraction.projectType,
+      featureCount: requirements.length,
+      milestoneCount: milestones.length,
+      durationDays,
+      description: input.raw_message,
+    });
+
     const open_items = extraction.openItems.map((o) => ({
       id: uuid(),
       project_id: projectId,
@@ -279,7 +321,7 @@ export const localAdapter: BriefLoopApi = {
       ],
       brief_updates_proposed: [],
       brief_versions: [],
-      milestones: generateMilestonesFromRequirements(projectId, requirements),
+      milestones,
       daily_updates: [],
       preview_versions: [],
       feedback: [],
@@ -558,8 +600,15 @@ export const localAdapter: BriefLoopApi = {
   async closeProject(projectId): Promise<ProjectBundle> {
     const bundle = await requireBuilderBundle(projectId);
     bundle.project.status = 'closed';
+    bundle.project.completed_at = new Date().toISOString();
     addActivity(bundle, 'builder', 'Project closed', 'All steps approved and project closed.');
-    return saveBundle(bundle);
+
+    const saved = await saveBundle(bundle);
+    const userId = bundle.project.builder_id || authApi.getSession()?.userId;
+    if (userId) {
+      await applyProjectCompletionRating(userId, saved);
+    }
+    return saved;
   },
 
   async postDailyUpdate(projectId, input): Promise<ProjectBundle> {
@@ -591,6 +640,10 @@ export const localAdapter: BriefLoopApi = {
       date: input.date,
       note: input.note.trim(),
       client_summary: input.client_summary.trim(),
+      pending_tasks: input.pending_tasks?.trim(),
+      blockers: input.blockers?.trim(),
+      next_actions: input.next_actions?.trim(),
+      progress_percent: input.progress_percent,
       suggested_milestone_id: input.suggested_milestone_id,
       suggested_status: input.suggested_status,
       media_id: mediaId,
@@ -784,6 +837,57 @@ export const localAdapter: BriefLoopApi = {
     return bundle?.preview_versions || [];
   },
 
+  async getBuildScoreSummary() {
+    const session = await requireBuilderSession();
+    return buildScoreSummaryForUser(session.userId);
+  },
+
+  async listProjectRequests() {
+    const session = await requireBuilderSession();
+    const all = await db.project_requests.toArray();
+    return all
+      .filter((r) => r.builder_id === session.userId && r.status === 'pending')
+      .sort((a, b) => b.received_at.localeCompare(a.received_at));
+  },
+
+  async acceptProjectRequest(requestId) {
+    const session = await requireBuilderSession();
+    const req = await db.project_requests.get(requestId);
+    if (!req || req.builder_id !== session.userId) {
+      throw new NotFoundError('Project request not found.');
+    }
+    await db.project_requests.update(requestId, { status: 'accepted' });
+    const rawMsg = `${req.description} Features: ${req.features.join(', ')}. Budget ${req.budget}. Deadline ${req.expected_deadline}.`;
+    return this.createProject({
+      title: req.title,
+      client_name: req.client_name,
+      raw_message: rawMsg,
+      deadline_iso: req.expected_deadline,
+    });
+  },
+
+  async rejectProjectRequest(requestId) {
+    const session = await requireBuilderSession();
+    const req = await db.project_requests.get(requestId);
+    if (!req || req.builder_id !== session.userId) return;
+    await db.project_requests.update(requestId, { status: 'rejected' });
+    broadcastSync();
+  },
+
+  async toggleProjectPause(projectId) {
+    const bundle = await requireBuilderBundle(projectId);
+    bundle.project.paused = !bundle.project.paused;
+    addActivity(
+      bundle,
+      'builder',
+      bundle.project.paused ? 'Project paused' : 'Project resumed',
+      bundle.project.paused
+        ? 'Paused project — Build Score penalties suspended.'
+        : 'Resumed active tracking.'
+    );
+    return saveBundle(bundle);
+  },
+
   async updateSettings(projectId, patch): Promise<ProjectBundle> {
     const bundle = await requireBuilderBundle(projectId);
     bundle.project = { ...bundle.project, ...patch };
@@ -881,6 +985,68 @@ export const localAdapter: BriefLoopApi = {
       created_at: nowIso(),
     });
 
+    // Seed 2 incoming project requests + 1 completed past project for rich dashboard demo
+    const builderId = updated.project.builder_id || 'demo-builder-id';
+    await db.project_requests.bulkPut([
+      {
+        id: uuid(),
+        builder_id: builderId,
+        client_name: 'Ananya Verma',
+        title: 'Aura Skincare D2C Store',
+        description:
+          'Need a clean 5-page storefront for 18 organic skincare products with WhatsApp & UPI checkout.',
+        budget: '₹32,000',
+        expected_deadline: format(addDays(new Date(), 21), 'yyyy-MM-dd'),
+        features: ['Product catalog', 'Mobile-first shop', 'WhatsApp & UPI checkout', 'Reviews'],
+        project_weight: 'Heavy',
+        received_at: nowIso(),
+        status: 'pending',
+      },
+      {
+        id: uuid(),
+        builder_id: builderId,
+        client_name: 'Vikram Kapoor',
+        title: 'Kala Roast Cafe Booking Site',
+        description:
+          'Cafe menu + table reservation site with Google Maps embed and Instagram gallery.',
+        budget: '₹18,500',
+        expected_deadline: format(addDays(new Date(), 12), 'yyyy-MM-dd'),
+        features: ['Digital menu', 'Table booking form', 'Instagram feed'],
+        project_weight: 'Medium',
+        received_at: subDays(new Date(), 1).toISOString(),
+        status: 'pending',
+      },
+    ]);
+
+    // Seed 1 completed past project so Elo Build Rating starts with a real historical transaction
+    const pastBundle = await this.createProject({
+      title: 'Veda Yoga Studio Landing',
+      client_name: 'Meera Nair',
+      raw_message:
+        'Clean 3-page landing site for our yoga studio with class schedule, trainer bios, and WhatsApp trial booking.',
+      override_type: 'website',
+      deadline_iso: format(subDays(new Date(), 2), 'yyyy-MM-dd'),
+    });
+    pastBundle.project.created_at = subDays(new Date(), 10).toISOString();
+    pastBundle.project.completed_at = subDays(new Date(), 4).toISOString();
+    pastBundle.project.status = 'closed';
+    pastBundle.project.project_weight = 'Medium';
+    pastBundle.milestones = pastBundle.milestones.map((m) => ({ ...m, status: 'approved' as const }));
+    pastBundle.daily_updates = [5, 6, 7, 8, 9].map((daysAgo) => {
+      const d = format(subDays(new Date(), daysAgo), 'yyyy-MM-dd');
+      return {
+        id: uuid(),
+        project_id: pastBundle.project.id,
+        date: d,
+        note: 'Completed section & shared preview.',
+        client_summary: 'Completed section & shared preview.',
+        reactions: [],
+        created_at: `${d}T16:30:00.000Z`,
+      };
+    });
+    await saveBundle(pastBundle);
+    await applyProjectCompletionRating(builderId, pastBundle, subDays(new Date(), 4));
+
     return saveBundle(updated);
   },
 
@@ -890,6 +1056,8 @@ export const localAdapter: BriefLoopApi = {
     await db.project_members.clear();
     await db.invites.clear();
     await db.users.clear();
+    await db.score_transactions.clear();
+    await db.project_requests.clear();
     authApi.signOut();
     await authApi.ensureDemoSeed();
     broadcastSync();

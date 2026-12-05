@@ -87,6 +87,10 @@ export interface DailyUpdateRecord {
   date: string; // YYYY-MM-DD
   note: string;
   client_summary: string;
+  pending_tasks?: string;
+  blockers?: string;
+  next_actions?: string;
+  progress_percent?: number;
   suggested_milestone_id?: string;
   suggested_status?: 'in_progress' | 'done';
   media_id?: string;
@@ -138,8 +142,85 @@ export interface ProjectRecord {
   reminder_time: string;
   preview_url: string | null;
   builder_id?: string;
+  paused?: boolean;
+  cancelled?: boolean;
+  completed_at?: string;
+  project_weight?: ProjectWeight;
+  approved_extension_days?: number;
+  working_days?: number[]; // 0=Sun..6=Sat, default [1,2,3,4,5]
+  update_deadline_hour?: number; // 0-23, default 20
   created_at: string;
   updated_at: string;
+}
+
+export type ProjectWeight = 'Light' | 'Medium' | 'Heavy' | 'Critical';
+
+export interface RatingCalculationBreakdown {
+  oldRating: number;
+  newRating: number;
+  delta: number;
+  K: number;
+  W: number;
+  P: number;
+  E: number;
+  deadlineScore: number;
+  updateScore: number;
+  daysDelta: number;
+  approvedExtensionDays: number;
+  requiredUpdateDays: number;
+  timelyUpdates: number;
+  lateUpdates: number;
+  missedUpdates: number;
+  deliverablesCompletedRatio: number;
+  formula: string;
+}
+
+export interface ScoreTransactionRecord {
+  id: string;
+  user_id: string;
+  project_id: string;
+  project_title: string;
+  event_key: string;
+  delta: number;
+  previous_score: number;
+  current_score: number;
+  project_weight?: ProjectWeight;
+  deadline_performance?: number; // 0-100%
+  update_consistency?: number; // 0-100%
+  calculation_breakdown?: RatingCalculationBreakdown;
+  reason: string;
+  created_at: string;
+}
+
+export interface ProjectRequestRecord {
+  id: string;
+  builder_id: string;
+  client_name: string;
+  title: string;
+  description: string;
+  budget: string;
+  expected_deadline: string;
+  features: string[];
+  project_weight?: ProjectWeight;
+  received_at: string;
+  status: 'pending' | 'accepted' | 'rejected';
+}
+
+export type BuildScoreLevel =
+  | 'Grandmaster'
+  | 'Master'
+  | 'Proven'
+  | 'Rising'
+  | 'Needs Recovery';
+
+export interface BuildScoreSummary {
+  score: number;
+  level: BuildScoreLevel;
+  transactions: ScoreTransactionRecord[];
+  trend: Array<{ label: string; score: number }>;
+  averageDeadlinePerformance: number;
+  averageUpdateConsistency: number;
+  weightDistribution: Record<ProjectWeight, number>;
 }
 
 export type UserRole = 'builder' | 'client';
@@ -206,6 +287,7 @@ export interface MediaBlobRecord {
 
 export interface BriefLoopApi {
   listProjects(): Promise<ProjectRecord[]>;
+  listProjectBundles(): Promise<ProjectBundle[]>;
   getProject(id: string): Promise<ProjectBundle | null>;
   getProjectByToken(token: string): Promise<ProjectBundle | null>;
   createProject(input: {
@@ -248,6 +330,10 @@ export interface BriefLoopApi {
       mediaFile?: File | null;
       suggested_milestone_id?: string;
       suggested_status?: 'in_progress' | 'done';
+      pending_tasks?: string;
+      blockers?: string;
+      next_actions?: string;
+      progress_percent?: number;
     }
   ): Promise<ProjectBundle>;
   toggleOffDay(projectId: string, date: string): Promise<ProjectBundle>;
@@ -271,6 +357,11 @@ export interface BriefLoopApi {
   setPreviewUrl(projectId: string, url: string | null): Promise<ProjectBundle>;
   markPreviewVersion(projectId: string, note: string): Promise<ProjectBundle>;
   listPreviewVersions(projectId: string): Promise<PreviewVersionRecord[]>;
+  getBuildScoreSummary(): Promise<BuildScoreSummary>;
+  listProjectRequests(): Promise<ProjectRequestRecord[]>;
+  acceptProjectRequest(requestId: string): Promise<ProjectBundle>;
+  rejectProjectRequest(requestId: string): Promise<void>;
+  toggleProjectPause(projectId: string): Promise<ProjectBundle>;
   decideChangeRequest(
     projectId: string,
     feedbackId: string,

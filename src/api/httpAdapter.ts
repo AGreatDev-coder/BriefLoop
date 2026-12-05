@@ -10,6 +10,9 @@ export const httpAdapter: BriefLoopApi = {
   async listProjects() {
     return notImplemented('listProjects');
   },
+  async listProjectBundles() {
+    return notImplemented('listProjectBundles');
+  },
   async getProject() {
     return notImplemented('getProject');
   },
@@ -87,6 +90,21 @@ export const httpAdapter: BriefLoopApi = {
   },
   async listPreviewVersions() {
     return notImplemented('listPreviewVersions');
+  },
+  async getBuildScoreSummary() {
+    return notImplemented('getBuildScoreSummary');
+  },
+  async listProjectRequests() {
+    return notImplemented('listProjectRequests');
+  },
+  async acceptProjectRequest() {
+    return notImplemented('acceptProjectRequest');
+  },
+  async rejectProjectRequest() {
+    return notImplemented('rejectProjectRequest');
+  },
+  async toggleProjectPause() {
+    return notImplemented('toggleProjectPause');
   },
   async decideChangeRequest() {
     return notImplemented('decideChangeRequest');
